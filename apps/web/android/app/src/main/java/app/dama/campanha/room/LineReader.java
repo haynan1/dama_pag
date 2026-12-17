@@ -37,6 +37,32 @@ public final class LineReader {
         this.max = maxBytes;
     }
 
+    /**
+     * O fluxo a partir do ponto em que as linhas acabaram: primeiro o que já foi lido adiante,
+     * depois o resto da conexão. É por onde o WebSocket continua depois do cabeçalho HTTP.
+     */
+    public InputStream rest() {
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                if (pos < len) return buffer[pos++] & 0xff;
+                return in.read();
+            }
+
+            @Override
+            public int read(byte[] b, int off, int n) throws IOException {
+                if (n == 0) return 0;
+                if (pos < len) {
+                    int k = Math.min(n, len - pos);
+                    System.arraycopy(buffer, pos, b, off, k);
+                    pos += k;
+                    return k;
+                }
+                return in.read(b, off, n);
+            }
+        };
+    }
+
     /** Próxima linha sem o terminador ({@code \r\n} ou {@code \n}); {@code null} no fim do fluxo. */
     public String readLine() throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream(256);

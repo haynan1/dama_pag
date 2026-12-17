@@ -8,7 +8,6 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -17,14 +16,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * A porta da sala hospedada neste celular. TCP com uma linha de texto por mensagem.
+ * A porta da sala hospedada neste celular. Atende dois tipos de visitante na mesma porta, pelo que
+ * cada um diz primeiro: o app ({@code DAMA1 JOIN}, depois uma linha por mensagem) e o navegador
+ * ({@code GET …}: a página da sala e o WebSocket dela, ver {@link RoomWeb}).
  *
  * <p>Quem chega passa por, nesta ordem: endereço da rede local ({@link PeerPolicy}), limite de
- * conexões ainda não autenticadas, desafio com o código da sala em 5 s ({@link RoomHandshake}),
+ * conexões ainda não autenticadas (16 ao todo, 6 por endereço — um navegador abre várias para
+ * baixar a página), 5 s para se apresentar, desafio com o código da sala ({@link RoomHandshake}) e
  * limite de tentativas erradas. Só depois disso o JavaScript fica sabendo do visitante — bytes de
  * quem não sabe o código nunca chegam à partida.
  *
- * <p>Depois de entrar, cada visitante tem: linha de no máximo 4 KB (mesmo teto do WebSocket do
+ * <p>Depois de entrar, cada visitante tem: mensagem de no máximo 4 KB (mesmo teto do WebSocket do
  * servidor), balde de 30 mensagens recarregando 10/s, 75 s de silêncio no máximo (o cliente manda
  * ping a cada 25 s) e uma fila de saída limitada — um visitante que não lê não trava o anfitrião.
  *
@@ -43,9 +45,13 @@ public final class RoomServer {
 
     public static final int DEFAULT_PORT = 5811;
     static final int MAX_GUEST_LINE = 4096;
-    static final int MAX_PENDING = 8;
-    /** Um aparelho não ocupa todas as vagas de handshake: as outras ficam para quem é convidado. */
-    static final int MAX_PENDING_PER_ADDRESS = 2;
+    static final int MAX_HANDSHAKE_LINE = 512;
+    static final int MAX_PENDING = 24;
+    /**
+     * Um aparelho não ocupa todas as vagas: as outras ficam para quem é convidado. Acima das 6
+     * conexões que um navegador abre em paralelo para carregar a página, mais o WebSocket.
+     */
+    static final int MAX_PENDING_PER_ADDRESS = 8;
     static final int MAX_PEERS = 4;
     static final int HANDSHAKE_MS = 5_000;
     static final int IDLE_MS = 75_000;
@@ -56,6 +62,7 @@ public final class RoomServer {
     private final String code;
     private final Listener listener;
     private final PeerPolicy policy;
+    private final RoomWeb.Files files;
     private final ServerSocket server;
     private final Map<String, Peer> peers = new ConcurrentHashMap<>();
     private final AtomicInteger pending = new AtomicInteger();
@@ -63,10 +70,11 @@ public final class RoomServer {
     private final AtomicInteger sequence = new AtomicInteger();
     private volatile boolean running = true;
 
-    private RoomServer(String code, Listener listener, PeerPolicy policy, ServerSocket server) {
+    private RoomServer(String code, Listener listener, PeerPolicy policy, RoomWeb.Files files, ServerSocket server) {
         this.code = code;
         this.listener = listener;
         this.policy = policy;
+        this.files = files;
         this.server = server;
     }
 
@@ -74,7 +82,8 @@ public final class RoomServer {
      * Abre a sala. Tenta a porta preferida e, ocupada, deixa o sistema escolher outra (o anfitrião
      * a anuncia na rede e mostra na tela, então qualquer porta serve).
      */
-    public static RoomServer start(String code, int preferredPort, Listener listener, PeerPolicy policy)
+    public static RoomServer start(
+        String code, int preferredPort, Listener listener, PeerPolicy policy, RoomWeb.Files files)
         throws IOException {
         String canonical = RoomHandshake.normalizeCode(code);
         if (canonical == null) throw new IllegalArgumentException("Código de sala inválido");
@@ -87,7 +96,7 @@ public final class RoomServer {
             socket = new ServerSocket();
             socket.bind(new InetSocketAddress(0), 16);
         }
-        RoomServer room = new RoomServer(canonical, listener, policy, socket);
+        RoomServer room = new RoomServer(canonical, listener, policy, files, socket);
         Thread acceptor = new Thread(room::acceptLoop, "dama-room-accept");
         acceptor.setDaemon(true);
         acceptor.start();
@@ -148,50 +157,56 @@ public final class RoomServer {
     private void serve(Socket socket) {
         String address = socket.getInetAddress().getHostAddress();
         Peer peer = null;
+        Channel channel = null;
         try {
             socket.setTcpNoDelay(true);
             socket.setKeepAlive(true);
             socket.setSoTimeout(HANDSHAKE_MS);
             OutputStream out = new BufferedOutputStream(socket.getOutputStream());
-            LineReader reader = new LineReader(socket.getInputStream(), 512);
+            LineReader reader = new LineReader(socket.getInputStream(), HttpRequest.MAX_LINE);
 
-            String nonce = RoomHandshake.newNonce();
-            writeLine(out, RoomHandshake.challengeLine(nonce));
-            RoomHandshake.Hello hello = RoomHandshake.parseHello(reader.readLine());
-            if (hello == null) {
-                writeLine(out, RoomHandshake.deniedLine(RoomHandshake.DENIED_VERSION));
-                return;
+            // Quem conecta fala primeiro: o app se anuncia, o navegador pede uma página.
+            String first = reader.readLine();
+            if (RoomHandshake.joinLine().equals(first)) {
+                reader.setMaxBytes(MAX_HANDSHAKE_LINE);
+                channel = new LineChannel(reader, out);
+            } else if (HttpRequest.looksLikeHttp(first)) {
+                HttpRequest req = HttpRequest.read(first, reader);
+                if (req == null) {
+                    RoomWeb.plain(out, 400, "Bad Request", "");
+                    return;
+                }
+                if (!RoomWeb.wantsSocket(req)) {
+                    RoomWeb.serve(req, out, files);
+                    return;
+                }
+                if (!RoomWeb.accept(req, out)) return;
+                channel = new WebSocketChannel(reader.rest(), out, MAX_HANDSHAKE_LINE);
+            } else {
+                return; // nem o app nem um navegador
             }
-            if (!policy.mayTry(address)) {
-                writeLine(out, RoomHandshake.deniedLine(RoomHandshake.DENIED_BLOCKED));
-                return;
-            }
-            if (!RoomHandshake.verify(code, nonce, hello)) {
-                policy.failed(address);
-                writeLine(out, RoomHandshake.deniedLine(RoomHandshake.DENIED_CODE));
-                return;
-            }
-            // O mesmo aparelho voltando (Wi-Fi oscilou): a conexão antiga sai, a nova assume.
-            for (Peer p : peers.values()) if (p.device.equals(hello.device)) p.close();
-            if (peers.size() >= MAX_PEERS) {
-                writeLine(out, RoomHandshake.deniedLine(RoomHandshake.DENIED_BUSY));
-                return;
-            }
-            writeLine(out, RoomHandshake.okLine());
+
+            RoomHandshake.Hello hello = authenticate(channel, address);
+            if (hello == null) return;
 
             String id = "p" + sequence.incrementAndGet();
-            peer = new Peer(id, hello.device, socket, out);
+            peer = new Peer(id, hello.device, socket, channel);
             peers.put(id, peer);
             release(address);
             socket.setSoTimeout(IDLE_MS);
             peer.startWriter();
             listener.onPeer(id, hello.device, hello.name);
-            reader.setMaxBytes(MAX_GUEST_LINE);
-            readLoop(peer, reader);
+            channel.limit(MAX_GUEST_LINE);
+            readLoop(peer, channel);
+        } catch (WebSocketChannel.Violation v) {
+            if (channel != null) channel.goodbye(v.code);
+        } catch (LineReader.TooLong big) {
+            if (channel != null) channel.goodbye(WebSocketChannel.CLOSE_TOO_BIG);
         } catch (IOException ignored) {
-            // Queda, linha grande demais ou silêncio: a conexão termina aqui.
+            // Queda, mensagem grande demais ou silêncio: a conexão termina aqui.
         } finally {
             if (peer == null) {
+                if (channel != null) channel.goodbye(WebSocketChannel.CLOSE_NORMAL);
                 release(address);
                 closeQuietly(socket);
             } else {
@@ -202,7 +217,40 @@ public final class RoomServer {
         }
     }
 
-    /** Vaga de handshake: no máximo 8 ao todo e 2 por endereço. */
+    /**
+     * Desafio e resposta. {@code null} (com o motivo já enviado) se não entra: versão errada,
+     * endereço bloqueado por tentativas, código errado ou sala cheia.
+     */
+    private RoomHandshake.Hello authenticate(Channel channel, String address) throws IOException {
+        String nonce = RoomHandshake.newNonce();
+        channel.write(RoomHandshake.challengeLine(nonce));
+        RoomHandshake.Hello hello = RoomHandshake.parseHello(channel.read());
+        if (hello == null) {
+            channel.write(RoomHandshake.deniedLine(RoomHandshake.DENIED_VERSION));
+            return null;
+        }
+        if (!policy.mayTry(address)) {
+            channel.write(RoomHandshake.deniedLine(RoomHandshake.DENIED_BLOCKED));
+            return null;
+        }
+        if (!RoomHandshake.verify(code, nonce, hello)) {
+            policy.failed(address);
+            channel.write(RoomHandshake.deniedLine(RoomHandshake.DENIED_CODE));
+            return null;
+        }
+        // O mesmo aparelho voltando (Wi-Fi oscilou): a conexão antiga sai já da conta, a nova assume.
+        for (Peer p : peers.values()) {
+            if (p.device.equals(hello.device) && peers.remove(p.id, p)) p.close();
+        }
+        if (peers.size() >= MAX_PEERS) {
+            channel.write(RoomHandshake.deniedLine(RoomHandshake.DENIED_BUSY));
+            return null;
+        }
+        channel.write(RoomHandshake.okLine());
+        return hello;
+    }
+
+    /** Vaga de conexão ainda não autenticada: no máximo 16 ao todo e 6 por endereço. */
     private synchronized boolean reserve(String address) {
         int mine = pendingByAddress.getOrDefault(address, 0);
         if (mine >= MAX_PENDING_PER_ADDRESS || pending.get() >= MAX_PENDING) return false;
@@ -216,14 +264,14 @@ public final class RoomServer {
         pendingByAddress.computeIfPresent(address, (k, n) -> n <= 1 ? null : n - 1);
     }
 
-    /** Segue no mesmo leitor do handshake, que pode ter lido adiante bytes depois do HELLO. */
-    private void readLoop(Peer peer, LineReader reader) throws IOException {
+    /** Segue no mesmo canal do handshake, que pode ter lido adiante bytes depois do HELLO. */
+    private void readLoop(Peer peer, Channel channel) throws IOException {
         double tokens = BURST;
         long last = System.currentTimeMillis();
         for (;;) {
             String line;
             try {
-                line = reader.readLine();
+                line = channel.read();
             } catch (SocketTimeoutException silent) {
                 return;
             }
@@ -238,12 +286,6 @@ public final class RoomServer {
         }
     }
 
-    private static void writeLine(OutputStream out, String line) throws IOException {
-        out.write(line.getBytes(StandardCharsets.UTF_8));
-        out.write('\n');
-        out.flush();
-    }
-
     static void closeQuietly(java.io.Closeable c) {
         try {
             if (c != null) c.close();
@@ -256,15 +298,15 @@ public final class RoomServer {
         final String id;
         final String device;
         final Socket socket;
-        final OutputStream out;
+        final Channel channel;
         final BlockingQueue<String> outbox = new ArrayBlockingQueue<>(OUTBOX_LINES);
         volatile boolean closed;
 
-        Peer(String id, String device, Socket socket, OutputStream out) {
+        Peer(String id, String device, Socket socket, Channel channel) {
             this.id = id;
             this.device = device;
             this.socket = socket;
-            this.out = out;
+            this.channel = channel;
         }
 
         void startWriter() {
@@ -277,16 +319,14 @@ public final class RoomServer {
             try {
                 while (!closed) {
                     String line = outbox.poll(1, TimeUnit.SECONDS);
-                    if (line == null) continue;
-                    out.write(line.getBytes(StandardCharsets.UTF_8));
-                    out.write('\n');
-                    if (outbox.isEmpty()) out.flush();
+                    if (line != null) channel.write(line);
                 }
             } catch (IOException | InterruptedException e) {
                 close();
             }
         }
 
+        /** Sem despedida no protocolo: o escritor pode estar preso num envio; fechar o socket solta tudo. */
         void close() {
             if (closed) return;
             closed = true;

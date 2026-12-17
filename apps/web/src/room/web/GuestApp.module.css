@@ -1,0 +1,57 @@
+/* Página de quem entra pelo navegador: sem a navegação do app, só a sala. */
+.stage {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--s-8) + env(safe-area-inset-top)) clamp(var(--s-4), 5vw, var(--s-12))
+    calc(var(--s-10) + env(safe-area-inset-bottom));
+}
+
+.join {
+  width: min(100%, 440px);
+  display: grid;
+  gap: var(--s-6);
+  animation: rise var(--t-slow) var(--ease-out);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.brand {
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.brand span {
+  color: var(--brass-strong);
+}
+
+.form {
+  gap: var(--s-4);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+}
+
+.note svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+/* A partida ocupa a tela como no app (mesmas margens da área principal). */
+.game {
+  min-height: 100dvh;
+  padding: calc(var(--s-6) + env(safe-area-inset-top)) clamp(var(--s-3), 3vw, var(--s-10))
+    calc(var(--s-8) + env(safe-area-inset-bottom));
+}

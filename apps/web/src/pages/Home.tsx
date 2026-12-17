@@ -7,9 +7,9 @@ import {
   Copy,
   Cpu,
   Desktop,
-  DeviceMobile,
   Lightning,
   PlayCircle,
+  SignIn,
   Users,
   UsersThree,
   WifiHigh,
@@ -58,9 +58,9 @@ const OPPONENTS: readonly { value: Opponent; label: string; sub?: string }[] = [
   // No app, a sala é aberta neste celular — só onde o plugin nativo existe.
   ...(ON_DEVICE
     ? ROOMS_AVAILABLE
-      ? [{ value: 'lan' as const, label: 'Sala', sub: 'outro celular' }]
+      ? [{ value: 'lan' as const, label: 'Sala na Wi-Fi', sub: 'outro aparelho' }]
       : []
-    : [{ value: 'lan' as const, label: 'Na rede' }]),
+    : [{ value: 'lan' as const, label: 'Sala na Wi-Fi', sub: 'outro aparelho' }]),
 ];
 
 export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
@@ -369,22 +369,22 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                 </h2>
                 <p className="muted">
                   {ROOMS_AVAILABLE
-                    ? 'Na mesma Wi-Fi, um celular cria a sala e o outro entra com o código. Sem internet, sem computador.'
+                    ? 'Na mesma Wi-Fi, a sala pode estar neste celular, em outro ou num computador. Quem entra usa o código — pelo app ou por qualquer navegador. Sem internet.'
                     : 'Partidas entre aparelhos usam um computador da mesma Wi-Fi com o servidor Dama aberto.'}
                 </p>
                 <div className={s.connectActions}>
                   {ROOMS_AVAILABLE && (
-                    <Link href="/salas" className={`${ui.button} ${ui.primary}`}>
-                      <DeviceMobile weight="bold" aria-hidden="true" /> Entrar numa sala
+                    <Link href="/salas" className={`${ui.button} ${ui.primary} ${s.connectAction}`}>
+                      <SignIn weight="bold" aria-hidden="true" /> Entrar numa sala
                     </Link>
                   )}
-                  <Button onClick={() => setLanOpen(true)}>
+                  <Button onClick={() => setLanOpen(true)} className={s.connectAction}>
                     {ROOMS_AVAILABLE ? (
                       <Desktop weight="bold" aria-hidden="true" />
                     ) : (
                       <WifiHigh weight="bold" aria-hidden="true" />
                     )}{' '}
-                    {ROOMS_AVAILABLE ? 'Servidor no computador' : 'Conectar na rede local'}
+                    {ROOMS_AVAILABLE ? 'Abrir o Dama do computador' : 'Conectar na rede local'}
                   </Button>
                 </div>
               </div>
@@ -401,7 +401,7 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                   </label>
                   <input
                     id="codigo"
-                    className={`${ui.input} mono ${s.codeInput}`}
+                    className={`${ui.input} ${ui.codeInput} mono`}
                     value={code}
                     onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 6))}
                     placeholder="K7QX2M"
@@ -414,6 +414,10 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                     Entrar
                   </Button>
                 </form>
+                <p className={ui.help}>
+                  Sala criada num celular? Abra no navegador o endereço que aparece na tela dele, ou aponte a
+                  câmera para o QR code.
+                </p>
                 {lanUrl && (
                   <div className={s.lan}>
                     <span className={ui.help}>Outros dispositivos da rede abrem:</span>

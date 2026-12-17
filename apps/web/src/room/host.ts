@@ -3,7 +3,7 @@ import type { ServerMessage } from '@dama/protocol';
 import { useSyncExternalStore } from 'react';
 import { api } from '../lib/api.ts';
 import { socket } from '../lib/socket.ts';
-import { openRemote, type RemoteConnection } from '../local/client.ts';
+import type { RemoteConnection } from '../local/client.ts';
 import { LocalRoom, quiet, ROOMS_AVAILABLE } from './native.ts';
 import { type Welcome, WIRE_VERSION } from './wire.ts';
 
@@ -53,12 +53,21 @@ export function ensureHosting(gameId: string): void {
   quiet(open(gameId), 'abrir a sala');
 }
 
+/**
+ * O servidor embutido só existe no build do app. A condição é resolvida no build: nos outros
+ * (navegador, página de visita da sala), o servidor, o SQLite e os workers nem entram no pacote.
+ */
+function embedded(): Promise<typeof import('../local/client.ts')> {
+  if (import.meta.env.VITE_TARGET !== 'app') return Promise.reject(new Error('Sala só no app Android'));
+  return import('../local/client.ts');
+}
+
 async function open(gameId: string): Promise<void> {
   await stopHosting();
   const mine = ++generation;
   set({ status: 'opening', gameId });
   try {
-    const { code, hostName } = await api.hosting(gameId);
+    const [{ code, hostName }, { openRemote }] = await Promise.all([api.hosting(gameId), embedded()]);
     if (mine !== generation) return;
     handles = await Promise.all([
       LocalRoom.addListener('peer', ({ peer, device, name }) => {

@@ -65,11 +65,17 @@ nem estudos de ninguém, mas fica no histórico com a revisão completa. No banc
 `local = 1` (migração 2) — mudar o `CHECK` de `mode` exigiria recriar `games`, e com `foreign_keys`
 ligado o `DROP` da tabela antiga apagaria as revisões em cascata.
 
-## Sala entre dois celulares (sem computador)
+## Sala na Wi-Fi: celular, tablet, computador
 
-Um celular cria a sala (**Nova partida → Sala → Criar sala neste celular**); o outro, na mesma Wi-Fi,
-toca **Jogar com outra pessoa → Entrar numa sala**, escolhe a sala que aparece sozinha e digita o
-código de 6 letras. A partida inteira roda no servidor embutido do anfitrião, que a arbitra como
+Quem hospeda e quem entra, na mesma Wi-Fi:
+
+| A sala está em… | Entra pelo app Android | Entra por qualquer navegador (PC, notebook, tablet, iPhone) |
+|---|---|---|
+| Celular com o app | **Jogar com outra pessoa → Entrar numa sala**: a sala aparece sozinha, ou digite o IP | Abra `http://IP:5811` que a tela mostra, ou aponte a câmera para o QR (já leva o código) |
+| Computador com o servidor | **Entrar numa sala** → *Digitar o endereço* (`IP` ou `IP:5810`) e o código: o app abre a sala na página do computador | Endereço que o computador mostra (`http://IP:5810`) e o código |
+
+Um celular cria a sala (**Nova partida → Sala na Wi-Fi → Criar sala neste celular**); o outro
+aparelho entra com o código de 6 letras. A partida inteira roda no servidor embutido do anfitrião, que a arbitra como
 arbitra qualquer partida; o convidado só envia lances e recebe o estado.
 
 ```
@@ -80,13 +86,31 @@ anfitrião: servidor embutido ─ connectRemote ─ worker ─ room/host.ts ─ 
 | Camada | Onde | O que garante |
 |---|---|---|
 | Porta e anúncio | `room/RoomServer.java`, NSD `_dama._tcp` | Porta 5811 (outra, se ocupada). O anúncio leva só o nome de quem hospeda, nunca o código. A tela mostra o IP para digitar se a rede bloquear mDNS. |
-| Quem pode bater na porta | `room/PeerPolicy.java` | Só IPv4 privado, link-local e IPv6 ULA; loopback e endereços públicos são recusados antes de qualquer byte. Até 8 handshakes pendentes, 2 por endereço, 5 s cada. |
+| Quem pode bater na porta | `room/PeerPolicy.java` | Só IPv4 privado, link-local e IPv6 ULA; loopback e endereços públicos são recusados antes de qualquer byte. Até 24 conexões ainda não autenticadas, 8 por endereço (o navegador abre 6 para carregar a página), 5 s cada. |
 | Entrar | `room/RoomHandshake.java` | Desafio e resposta: o convidado prova que sabe o código com HMAC-SHA256(código, nonce + aparelho), comparado em tempo constante. O código nunca trafega; trocar o id do aparelho no caminho invalida a prova. |
 | Adivinhar o código | `PeerPolicy` | 5 erros por endereço a cada 10 min e 20 no total por sala (política nova a cada sala). São ~30 bits de código: adivinhar deixa de ser viável. |
 | Depois de entrar | `RoomServer` | Linha de até 4 KB, 30 mensagens de rajada e 10/s, 75 s de silêncio no máximo, fila de saída limitada. Quem não sabe o código nunca chega ao JavaScript. |
 | Partida | `embedded.ts` `connectRemote` | O visitante ganha um perfil próprio no anfitrião (tabela `remote_peers`, migração 3), só alcança a partida hospedada e tudo passa pela mesma validação zod e regras da sessão. Terceiro aparelho: `room-full`. |
 | Volta depois de cair | `room/guest.ts` | Reconexão automática com o mesmo código; o anfitrião reconhece o aparelho pelo id aleatório e devolve o mesmo lugar. |
 | Histórico do convidado | `POST /api/games/import` (só no app) | No fim, a partida entra no histórico de quem foi convidado: os lances são refeitos pelo motor e o resultado precisa conferir. Vale XP e estudos; não mexe no rating (o adversário vive em outro aparelho). |
+
+### Quem entra pelo navegador
+
+A mesma porta atende os dois tipos de visitante; a primeira linha decide (`RoomServer.serve`):
+`DAMA1 JOIN` é o app, `GET … HTTP/1.1` é um navegador. O navegador recebe uma página própria,
+construída à parte (`npm run build:room`, entrada `sala.html`, `src/room/web/`) e guardada no APK em
+`public/sala/`. Ela reaproveita a tela de partida do app, sem servidor deste lado: tudo chega pelo
+WebSocket `/ws` da sala, com o mesmo desafio HMAC feito em JavaScript (`room/handshake.ts`, com
+`@noble/hashes` — `crypto.subtle` não existe em página `http://` de IP local). Um vetor de teste
+compartilhado garante que Java e navegador calculam a mesma prova.
+
+| Camada | Onde | O que garante |
+|---|---|---|
+| Página | `room/RoomWeb.java` | Só GET/HEAD, só arquivos de `public/sala/` com caminho validado (sem `..`, até 4 segmentos, tipos conhecidos). CSP fechada (`default-src 'none'`, script/style só da própria origem, `connect-src` só o WebSocket da sala), `nosniff`, `no-referrer`, `DENY` em frames, COOP/CORP. |
+| DNS rebinding | `RoomWeb.validHost` | `Host` só aceita IPv4 literal. Um site de fora que fizesse o próprio nome apontar para o celular é recusado (400), mesmo com Host e Origin coerentes. |
+| WebSocket | `RoomWeb.accept`, `room/WebSocketChannel.java` | `Origin` precisa ser a própria sala (403 para outra página). RFC 6455 do lado do servidor: quadros sem máscara, binários, fragmentados, UTF-8 inválido ou acima do teto encerram a conexão com o código certo, sem alocar antes de conferir o tamanho. |
+| QR code | `components/QrCode.tsx` | `http://IP:5811/#CÓDIGO`: o código vai no fragmento, que o navegador nunca envia pela rede; a página o lê e o tira do endereço. |
+| No fim | `ResultDialog`, `RoomGuest` | Sem histórico nem prêmios no navegador (não há servidor do lado dele): a partida fica no histórico de quem hospedou. |
 
 Permissão nova: `CHANGE_WIFI_MULTICAST_STATE` (normal, sem pergunta ao usuário), para a busca por mDNS.
 A sala fecha 90 s depois do fim da partida (tempo de o convidado receber o resultado), ou ao cancelar.
@@ -185,7 +209,7 @@ mão: eles dizem isso no cabeçalho. Ícone da Play Store (512 px): `apps/web/pu
 Sem Android Studio — só JDK 21 e Android SDK (platform 36, build-tools 36):
 
 ```bash
-npm run android:sync -w @dama/web
+npm run android:sync -w @dama/web   # app + página da sala para navegadores (build:room) + cap sync
 cd apps/web/android && ./gradlew testDebugUnitTest assembleDebug
 ```
 

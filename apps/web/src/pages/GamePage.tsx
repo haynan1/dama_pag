@@ -4,10 +4,12 @@ import {
   ArrowCounterClockwise,
   ArrowLeft,
   ArrowsDownUp,
+  Browser,
   CircleNotch,
   Copy,
   CornersIn,
   CornersOut,
+  DeviceMobile,
   Flag,
   GridFour,
   Handshake,
@@ -25,6 +27,7 @@ import { PlayerCard } from '../components/game/PlayerCard.tsx';
 import { ResultDialog } from '../components/game/ResultDialog.tsx';
 import { WatchBar } from '../components/game/WatchBar.tsx';
 import { PieceColorsSheet } from '../components/PieceColors.tsx';
+import { QrCode } from '../components/QrCode.tsx';
 import { useToast } from '../components/Toasts.tsx';
 import { Badge, Button, Card, Segmented, Skeleton } from '../components/ui.tsx';
 import { copyText } from '../lib/clipboard.ts';
@@ -35,6 +38,7 @@ import { useMeta } from '../lib/queries.ts';
 import { useGame } from '../lib/useGame.ts';
 import { usePlayback } from '../lib/usePlayback.ts';
 import { TARGET } from '../platform/runtime.ts';
+import { useRoomGuest } from '../room/context.ts';
 import { ensureHosting, type HostState, useHostState } from '../room/host.ts';
 import { DEFAULT_ROOM_PORT as ROOM_PORT, ROOMS_AVAILABLE } from '../room/native.ts';
 import s from './GamePage.module.css';
@@ -42,10 +46,13 @@ import s from './GamePage.module.css';
 type Tab = 'mentor' | 'moves';
 
 /**
- * `remote`: a partida vive no celular de outra pessoa (sala hospedada lá); esta tela só a mostra e
- * manda os lances por aquela conexão (ver room/guest.ts e RemoteGame.tsx).
+ * Visitando uma sala (`useRoomGuest() !== 'none'`): a partida vive no celular de outra pessoa;
+ * esta tela só a mostra e manda os lances por aquela conexão (ver room/guest.ts, RemoteGame.tsx e
+ * a página do navegador em room/web/).
  */
-export function GamePage({ id, remote = false }: { id: string; remote?: boolean }) {
+export function GamePage({ id }: { id: string }) {
+  const guest = useRoomGuest();
+  const remote = guest !== 'none';
   const live = useGame(id);
   const { game, display } = live;
   const host = useHostState();
@@ -195,7 +202,11 @@ export function GamePage({ id, remote = false }: { id: string; remote?: boolean 
     <div className={s.layout}>
       <div ref={boardColRef} className={s.boardCol} data-watching={playback.active || undefined}>
         <div className={s.topBar}>
-          <Link href="/" className={s.back} aria-label="Voltar ao início">
+          <Link
+            href="/"
+            className={s.back}
+            aria-label={guest === 'browser' ? 'Sair da sala' : 'Voltar ao início'}
+          >
             <ArrowLeft aria-hidden="true" />
           </Link>
           <div className={s.status} role="status" aria-live="polite">
@@ -435,7 +446,7 @@ export function GamePage({ id, remote = false }: { id: string; remote?: boolean 
             blackStarts={Position.fromFen(game.variant, game.startFen).side === -1}
           />
         )}
-        {game.status === 'finished' && (
+        {game.status === 'finished' && guest !== 'browser' && (
           <div className={s.finishedBar}>
             <Link href={`/historico/${game.id}`}>Revisão completa com gráfico e explicações →</Link>
           </div>
@@ -519,44 +530,68 @@ function DeviceRoom({
   onCancel: () => void;
 }) {
   const toast = useToast();
+  const copy = (text: string, what: string) =>
+    void copyText(text).then((ok) =>
+      toast(ok ? `${what} copiado` : 'Não foi possível copiar.', ok ? 'success' : 'error'),
+    );
+  const open = host.status === 'open';
+  // Navegadores precisam da porta sempre; no app, a padrão pode ficar de fora.
+  const pages = open ? host.addresses.map((a) => `http://${a}:${host.port}`) : [];
+  const typed = open ? host.addresses.map((a) => (host.port === ROOM_PORT ? a : `${a}:${host.port}`)) : [];
   return (
     <div className={s.waiting}>
-      <p className="eyebrow">{host.status === 'open' ? 'Sala aberta neste celular' : 'Sala neste celular'}</p>
+      <p className="eyebrow">{open ? 'Sala aberta neste celular' : 'Sala neste celular'}</p>
       <p className={s.roomCode}>
         <span className="visually-hidden">Código da sala: </span>
         {code}
       </p>
-      {host.status === 'open' && (
+      {open && (
         <>
-          <p className={s.waitingHelp}>
-            No outro celular, na mesma Wi-Fi: <strong>Jogar com outra pessoa → Entrar numa sala</strong>.
-          </p>
-          {host.addresses.length > 0 && (
-            <div className={s.inviteList}>
-              <span className={s.waitingHelp}>Se a sala não aparecer, digite lá:</span>
-              {host.addresses.map((a) => {
-                const address = host.port === ROOM_PORT ? a : `${a}:${host.port}`;
-                return (
+          {pages[0] && code && (
+            <div className={s.joinWays}>
+              <section className={s.joinWay} aria-labelledby="sala-navegador">
+                <h2 id="sala-navegador" className={s.joinWayTitle}>
+                  <Browser aria-hidden="true" /> Computador, tablet ou iPhone
+                </h2>
+                <div className={s.qr}>
+                  <QrCode
+                    value={`${pages[0]}/#${code}`}
+                    label="QR code para entrar na sala pelo navegador, com o código já preenchido"
+                  />
+                </div>
+                <p className={s.waitingHelp}>Aponte a câmera, ou abra no navegador:</p>
+                {pages.map((page) => (
                   <button
-                    key={a}
+                    key={page}
                     type="button"
                     className={`${s.invite} mono`}
-                    onClick={() =>
-                      void copyText(address).then((ok) =>
-                        toast(ok ? 'Endereço copiado' : 'Não foi possível copiar.', ok ? 'success' : 'error'),
-                      )
-                    }
-                    aria-label={`Copiar endereço ${address}`}
+                    onClick={() => copy(page, 'Endereço')}
+                    aria-label={`Copiar endereço ${page}`}
                   >
-                    {address}
+                    {page.replace('http://', '')}
                     <Copy aria-hidden="true" />
                   </button>
-                );
-              })}
+                ))}
+              </section>
+              <section className={s.joinWay} aria-labelledby="sala-app">
+                <h2 id="sala-app" className={s.joinWayTitle}>
+                  <DeviceMobile aria-hidden="true" /> Outro Android com o Dama
+                </h2>
+                <p className={s.waitingHelp}>
+                  <strong>Jogar com outra pessoa → Entrar numa sala</strong>. Se ela não aparecer, digite{' '}
+                  {typed.map((t, i) => (
+                    <span key={t}>
+                      {i > 0 && ' ou '}
+                      <span className="mono">{t}</span>
+                    </span>
+                  ))}
+                  .
+                </p>
+              </section>
             </div>
           )}
           <p className={s.waitingNote}>
-            <CircleNotch className={s.spin} aria-hidden="true" /> Aguardando o outro celular entrar…
+            <CircleNotch className={s.spin} aria-hidden="true" /> Aguardando o outro jogador, na mesma Wi-Fi…
           </p>
         </>
       )}

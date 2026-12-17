@@ -14,13 +14,16 @@ import javax.crypto.spec.SecretKeySpec;
  * Entrada numa sala hospedada num celular: desafio e resposta com o código da sala.
  *
  * <pre>
+ *   convidado → DAMA1 JOIN                       (só no TCP do app; no WebSocket o desafio vem direto)
  *   anfitrião → DAMA1 CHALLENGE &lt;nonce hex, 16 bytes&gt;
  *   convidado → DAMA1 HELLO &lt;HMAC-SHA256(código, "dama-room-v1:" + nonce + ":" + aparelho) hex&gt; &lt;aparelho&gt; &lt;nome base64url&gt;
  *   anfitrião → DAMA1 OK | DAMA1 DENIED &lt;motivo&gt;
  * </pre>
  *
  * O código nunca trafega: quem escuta a Wi-Fi vê um nonce que não se repete e uma prova que só vale
- * para ele e para aquele aparelho (trocar o id do aparelho no caminho invalida a prova). Depois do OK, cada linha é um JSON da partida, opaco para o nativo.
+ * para ele e para aquele aparelho (trocar o id do aparelho no caminho invalida a prova). Depois do
+ * OK, cada mensagem é um JSON da partida, opaco para o nativo. O mesmo diálogo vale no TCP do app
+ * (uma linha por mensagem) e no WebSocket dos navegadores (um quadro de texto por mensagem).
  *
  * Java puro, sem Android: testável na JVM (RoomHandshakeTest).
  */
@@ -58,6 +61,14 @@ public final class RoomHandshake {
         byte[] bytes = new byte[16];
         RANDOM.nextBytes(bytes);
         return hex(bytes);
+    }
+
+    /**
+     * Primeira linha do app que entra. Quem conecta fala primeiro: é assim que a porta distingue o
+     * app de um navegador (que começa com {@code GET}).
+     */
+    public static String joinLine() {
+        return VERSION + " JOIN";
     }
 
     public static String challengeLine(String nonce) {

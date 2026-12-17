@@ -122,12 +122,8 @@
   gap: var(--s-2);
 }
 
-.codeInput {
+.joinForm > input {
   flex: 1;
-  min-width: 0;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  font-size: var(--fs-lg);
 }
 
 .lan {
@@ -215,7 +211,18 @@
 }
 
 .connectActions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: var(--s-2);
+}
+
+/* Botões da mesma largura: empilhados no celular, lado a lado quando cabem. */
+@media (min-width: 560px) and (max-width: 899px) {
+  .connectActions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.connectAction {
+  width: 100%;
+  justify-content: center;
 }

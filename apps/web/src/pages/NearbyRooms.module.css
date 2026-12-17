@@ -125,13 +125,6 @@
   font-weight: 400;
 }
 
-.code {
-  letter-spacing: 0.3em;
-  font-size: var(--fs-xl);
-  text-transform: uppercase;
-  text-align: center;
-}
-
 .error {
   color: var(--bad);
   font-size: var(--fs-sm);

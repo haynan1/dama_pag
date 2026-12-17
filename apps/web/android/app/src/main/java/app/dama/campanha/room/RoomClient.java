@@ -78,6 +78,8 @@ public final class RoomClient {
             socket.setSoTimeout(CONNECT_MS);
             OutputStream out = new BufferedOutputStream(socket.getOutputStream());
             LineReader reader = new LineReader(socket.getInputStream(), 512);
+            out.write((RoomHandshake.joinLine() + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
             String nonce = RoomHandshake.parseChallenge(reader.readLine());
             if (nonce == null) throw new JoinError(RoomHandshake.DENIED_VERSION);
             out.write((RoomHandshake.helloLine(canonical, nonce, device, name) + "\n").getBytes(StandardCharsets.UTF_8));

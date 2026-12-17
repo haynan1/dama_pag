@@ -3,6 +3,7 @@ import { ArrowRight, BookOpenText, Medal, TrendDown, TrendUp, X } from '@phospho
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { REASON_LABEL } from '../../lib/format.ts';
+import { useRoomGuest } from '../../room/context.ts';
 import { Badge, ui } from '../ui.tsx';
 import s from './game.module.css';
 
@@ -36,6 +37,8 @@ export function ResultDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Pelo navegador não há histórico nem prêmios deste lado: o fim é só o resultado.
+  const browser = useRoomGuest() === 'browser';
   const result = game.result!;
   // Mesmo aparelho: a vitória é de alguém pelo nome, nunca "sua" ou "derrota".
   const local = game.mode === 'local';
@@ -89,7 +92,11 @@ export function ResultDialog({
         {title}
       </h2>
 
-      {game.you && !rewards && (
+      {browser && (
+        <p className="muted">A partida fica no histórico de quem criou a sala, com a análise completa.</p>
+      )}
+
+      {game.you && !rewards && !browser && (
         <p className="muted" role="status">
           Calculando precisão e recompensas…
         </p>
@@ -164,12 +171,20 @@ export function ResultDialog({
       )}
 
       <div className={s.dialogActions}>
-        <Link href={`/historico/${game.id}`} className={`${ui.button} ${ui.primary}`}>
-          Revisar partida <ArrowRight weight="bold" aria-hidden="true" />
-        </Link>
-        <Link href="/" className={ui.button}>
-          Nova partida
-        </Link>
+        {browser ? (
+          <Link href="/" className={`${ui.button} ${ui.primary}`}>
+            Sair da sala
+          </Link>
+        ) : (
+          <>
+            <Link href={`/historico/${game.id}`} className={`${ui.button} ${ui.primary}`}>
+              Revisar partida <ArrowRight weight="bold" aria-hidden="true" />
+            </Link>
+            <Link href="/" className={ui.button}>
+              Nova partida
+            </Link>
+          </>
+        )}
       </div>
     </dialog>
   );

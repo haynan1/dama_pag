@@ -26,6 +26,15 @@ public class RoomHandshakeTest {
         assertNull(RoomHandshake.normalizeCode(null));
     }
 
+    /** O mesmo vetor está em apps/web/test/rooms.test.ts: Java e navegador calculam a mesma prova. */
+    @Test
+    public void provaBateComOVetorCompartilhadoComONavegador() {
+        assertEquals(
+            "c0b5c020a878e4867099d55dd09e60c553681b809c2d81890ebc1501801b0287",
+            RoomHandshake.proof("ABC234", "00112233445566778899aabbccddeeff", DEVICE));
+        assertEquals("DAMA1 JOIN", RoomHandshake.joinLine());
+    }
+
     @Test
     public void provaSoValeParaOCodigoEONonceCertos() {
         String nonce = RoomHandshake.newNonce();

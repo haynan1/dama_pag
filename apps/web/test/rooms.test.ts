@@ -71,8 +71,9 @@ vi.mock('../src/lib/api.ts', () => ({
 
 const { parseHostLine } = await import('../src/room/wire.ts');
 const { FINAL_CLOSE, Socket } = await import('../src/lib/socket.ts');
-const { deviceId, joinRoom, leaveRoom, toImport } = await import('../src/room/guest.ts');
-const { parseRoomAddress } = await import('../src/pages/NearbyRooms.tsx');
+const { deviceId, joinRoom, joinRoomInBrowser, leaveRoom, toImport } = await import('../src/room/guest.ts');
+const { routeRoomAddress } = await import('../src/pages/NearbyRooms.tsx');
+const handshake = await import('../src/room/handshake.ts');
 
 const GAME = 'partida-remota-01';
 const lastConn = () => native.joins.at(-1)!['conn'] as number;
@@ -139,12 +140,40 @@ describe('o que trafega entre os celulares', () => {
     expect(parseHostLine('{"type":"pong"}')).toEqual({ type: 'pong' });
   });
 
-  it('endereço digitado: IPv4 com porta opcional, nada de nomes', () => {
-    expect(parseRoomAddress(' 192.168.0.12 ')).toEqual({ host: '192.168.0.12', port: 5811 });
-    expect(parseRoomAddress('10.0.0.5:40123')).toEqual({ host: '10.0.0.5', port: 40123 });
-    expect(parseRoomAddress('192.168.0.256')).toBeNull();
-    expect(parseRoomAddress('10.0.0.5:80')).toBeNull();
-    expect(parseRoomAddress('sala.example.com')).toBeNull();
+  it('endereço digitado: celular, computador ou os dois; só da rede local', () => {
+    expect(routeRoomAddress(' 192.168.0.12 ')).toEqual({ kind: 'either', host: '192.168.0.12' });
+    expect(routeRoomAddress('10.0.0.5:40123')).toEqual({ kind: 'phone', host: '10.0.0.5', port: 40123 });
+    expect(routeRoomAddress('192.168.0.12:5811')).toEqual({
+      kind: 'phone',
+      host: '192.168.0.12',
+      port: 5811,
+    });
+    expect(routeRoomAddress('192.168.0.12:5810')).toEqual({
+      kind: 'computer',
+      origin: 'http://192.168.0.12:5810',
+    });
+    // Copiado inteiro da tela do computador ou da sala.
+    expect(routeRoomAddress('http://192.168.0.12:5810/sala/K7QX2M')).toEqual({
+      kind: 'computer',
+      origin: 'http://192.168.0.12:5810',
+    });
+    expect(routeRoomAddress('http://10.0.0.5:5811/#K7QX2M')).toEqual({
+      kind: 'phone',
+      host: '10.0.0.5',
+      port: 5811,
+    });
+    for (const bad of [
+      '192.168.0.256',
+      '10.0.0.5:80',
+      '8.8.8.8',
+      '8.8.8.8:5810',
+      'sala.example.com',
+      'https://192.168.0.12:5810',
+      'http://user:pw@192.168.0.12:5810',
+      'javascript:alert(1)',
+    ]) {
+      expect(routeRoomAddress(bad), bad).toBeNull();
+    }
   });
 
   it('o id do aparelho é aleatório, válido e estável', () => {
@@ -259,5 +288,123 @@ describe('visita a uma sala', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(native.joins).toHaveLength(1);
     expect(session.socket.state).toBe('closed');
+  });
+});
+
+/** WebSocket de mentira: registra o que a página manda e deixa o teste falar como a sala. */
+class FakeSocket {
+  static last: FakeSocket | null = null;
+  readonly url: string;
+  readonly sent: string[] = [];
+  closed = false;
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  onclose: ((e: CloseEvent) => void) | null = null;
+  constructor(url: string) {
+    this.url = url;
+    FakeSocket.last = this;
+  }
+  send(data: string) {
+    this.sent.push(data);
+  }
+  close() {
+    this.closed = true;
+  }
+  say(data: string) {
+    this.onmessage?.(new MessageEvent('message', { data }));
+  }
+  drop() {
+    this.onclose?.(new CloseEvent('close', { code: 1006 }));
+  }
+}
+
+describe('entrar pelo navegador', () => {
+  const NONCE = '00112233445566778899aabbccddeeff';
+
+  beforeEach(() => {
+    FakeSocket.last = null;
+    vi.stubGlobal('WebSocket', FakeSocket);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a prova do navegador é a mesma do Java (vetor compartilhado com RoomHandshakeTest)', () => {
+    expect(handshake.proof('ABC234', NONCE, 'aparelho-teste-0001')).toBe(
+      'c0b5c020a878e4867099d55dd09e60c553681b809c2d81890ebc1501801b0287',
+    );
+    expect(handshake.parseChallenge(`DAMA1 CHALLENGE ${NONCE}`)).toBe(NONCE);
+    for (const bad of ['DAMA1 CHALLENGE xyz', 'DAMA2 CHALLENGE ' + NONCE, `DAMA1 CHALLENGE ${NONCE} x`]) {
+      expect(handshake.parseChallenge(bad), bad).toBeNull();
+    }
+    expect(handshake.parseVerdict('DAMA1 OK')).toBeNull();
+    expect(handshake.parseVerdict('DAMA1 DENIED code')).toBe('code');
+    expect(handshake.parseVerdict('DAMA1 DENIED busy')).toBe('busy');
+    expect(handshake.parseVerdict('DAMA1 DENIED <script>')).toBe('version');
+    expect(handshake.parseVerdict('qualquer coisa')).toBe('version');
+  });
+
+  it('o nome vai limpo e sem quebrar a linha do protocolo', () => {
+    const line = handshake.helloLine(
+      'ABC234',
+      NONCE,
+      'aparelho-teste-0001',
+      ' Ana\u202e\n do PC com um nome longo demais ',
+    );
+    const parts = line.split(' ');
+    expect(parts).toHaveLength(5);
+    expect(parts[1]).toBe('HELLO');
+    const name = new TextDecoder().decode(
+      Uint8Array.from(atob(parts[4]!.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0)),
+    );
+    // Mesma regra do Java: corta em 24 e só depois tira os espaços das pontas.
+    expect(name).toBe('Ana do PC com um nome l');
+    expect(handshake.cleanName('\u0000\u200b')).toBe('');
+  });
+
+  it('desafio, prova e partida pela conexão da própria página; o código nunca sai', async () => {
+    const joined = joinRoomInBrowser('ABC234', 'Ana');
+    const ws = FakeSocket.last!;
+    expect(ws.url).toBe(`ws://${location.host}/ws`);
+    ws.say(`DAMA1 CHALLENGE ${NONCE}`);
+    expect(ws.sent).toHaveLength(1);
+    expect(ws.sent[0]).toBe(handshake.helloLine('ABC234', NONCE, deviceId(), 'Ana'));
+    expect(ws.sent.join('\n')).not.toContain('ABC234');
+    ws.say('DAMA1 OK');
+    ws.say(JSON.stringify({ type: 'welcome', v: 1, gameId: GAME, hostName: 'Bia' }));
+    const session = await joined;
+    expect(session.gameId).toBe(GAME);
+
+    // No fim, nada de cópia no histórico: no navegador não há servidor deste lado.
+    const seen: ServerMessage[] = [];
+    session.socket.on((m) => seen.push(m));
+    ws.say(JSON.stringify({ type: 'state', game: finishedGame() }));
+    ws.say(JSON.stringify({ type: 'rewards', gameId: GAME, rewards: { xpGained: 999 } }));
+    await new Promise((r) => setTimeout(r, 900));
+    expect(native.imports).toEqual([]);
+    expect(seen.some((m) => m.type === 'rewards')).toBe(false);
+    expect(seen.some((m) => m.type === 'state')).toBe(true);
+  });
+
+  it('código errado: recusa clara e sem tentar de novo sozinho', async () => {
+    const joined = joinRoomInBrowser('ABC235', 'Ana');
+    const ws = FakeSocket.last!;
+    ws.say(`DAMA1 CHALLENGE ${NONCE}`);
+    ws.say('DAMA1 DENIED code');
+    await expect(joined).rejects.toBe('code');
+    expect(ws.closed).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(FakeSocket.last).toBe(ws);
+  });
+
+  it('quem responde fora do protocolo não recebe a prova', async () => {
+    const joined = joinRoomInBrowser('ABC234', 'Ana');
+    const ws = FakeSocket.last!;
+    ws.say('HTTP/1.1 200 OK');
+    await expect(joined).rejects.toBe('version');
+    expect(ws.sent).toEqual([]);
+  });
+
+  it('conexão que cai antes de entrar conta como inalcançável', async () => {
+    const joined = joinRoomInBrowser('ABC234', 'Ana');
+    FakeSocket.last!.drop();
+    await expect(joined).rejects.toBe('unreachable');
   });
 });

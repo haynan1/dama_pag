@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'wouter';
 import { GameSocketContext } from '../lib/useGame.ts';
-import { currentSession, leaveRoom, type RemoteSession } from '../room/guest.ts';
+import { RoomGuestContext } from '../room/context.ts';
+import { currentSession, type RemoteSession } from '../room/guest.ts';
+import { useLeaveOnUnmount } from '../room/useLeaveOnUnmount.ts';
 import { GamePage } from './GamePage.tsx';
 import p from './pages.module.css';
-
-let pendingLeave: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * Partida numa sala hospedada no celular de outra pessoa: a mesma tela de sempre, alimentada pela
@@ -18,18 +18,7 @@ export function RemoteGame({ id }: { id: string }) {
     return s && s.gameId === id ? s : null;
   });
 
-  // Sai da sala ao deixar a tela — mas só depois de um tique: o StrictMode desmonta e remonta
-  // de propósito em desenvolvimento, e a visita não pode cair nesse ensaio.
-  useEffect(() => {
-    if (pendingLeave) clearTimeout(pendingLeave);
-    pendingLeave = null;
-    return () => {
-      pendingLeave = setTimeout(() => {
-        pendingLeave = null;
-        leaveRoom();
-      }, 0);
-    };
-  }, []);
+  useLeaveOnUnmount();
 
   if (!session) {
     return (
@@ -44,8 +33,10 @@ export function RemoteGame({ id }: { id: string }) {
   }
 
   return (
-    <GameSocketContext.Provider value={session.socket}>
-      <GamePage id={id} remote />
-    </GameSocketContext.Provider>
+    <RoomGuestContext.Provider value="app">
+      <GameSocketContext.Provider value={session.socket}>
+        <GamePage id={id} />
+      </GameSocketContext.Provider>
+    </RoomGuestContext.Provider>
   );
 }

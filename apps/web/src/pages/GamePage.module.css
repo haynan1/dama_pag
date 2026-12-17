@@ -192,10 +192,13 @@
   inset: -12px;
   z-index: 10;
   display: grid;
-  place-content: center;
+  /* Centraliza, mas sem cortar o topo quando o conteúdo passa da altura (celular deitado). */
+  place-content: safe center;
   justify-items: center;
   gap: var(--s-4);
-  padding: var(--s-6);
+  padding: var(--s-6) var(--s-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: center;
   border-radius: 10px;
   background: rgb(10 10 11 / 0.84);
@@ -246,6 +249,72 @@
   height: 16px;
   flex: none;
   color: var(--brass-strong);
+}
+
+/* Dois jeitos de entrar: navegador (QR + endereço) e app. Lado a lado quando há espaço. */
+.joinWays {
+  display: grid;
+  gap: var(--s-3);
+  width: min(560px, 100%);
+}
+
+@media (min-width: 640px) {
+  .joinWays {
+    grid-template-columns: 1.15fr 1fr;
+    align-items: start;
+  }
+}
+
+.joinWay {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 0.03);
+  min-width: 0;
+}
+
+.joinWay .invite {
+  width: 100%;
+}
+
+.joinWayTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.joinWayTitle svg {
+  width: 18px;
+  height: 18px;
+  color: var(--brass-strong);
+}
+
+.qr {
+  padding: var(--s-2);
+  border-radius: var(--r-md);
+  background: #fff;
+  line-height: 0;
+  box-shadow:
+    0 0 0 1px var(--brass-line),
+    0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+.qr svg {
+  width: clamp(132px, 38vw, 176px);
+  height: auto;
+}
+
+/* Celular deitado ou tela baixa: QR menor para caber junto do código. */
+@media (max-height: 560px) {
+  .qr svg {
+    width: 116px;
+  }
 }
 
 .waitingNote {

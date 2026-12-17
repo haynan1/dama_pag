@@ -125,6 +125,11 @@
 }
 
 /* ---------- Controle segmentado ---------- */
+.segmentedFrame {
+  container: segmented / inline-size;
+  min-width: 0;
+}
+
 .segmented {
   min-width: 0;
   display: grid;
@@ -139,9 +144,12 @@
 
 .segment {
   min-width: 0;
-  min-height: 40px;
-  white-space: nowrap;
-  padding: 0 var(--s-3);
+  min-height: 44px;
+  padding: var(--s-1) var(--s-2);
+  line-height: 1.2;
+  /* Quebra entre palavras se preciso, nunca no meio de uma; a hifenização cobre o caso extremo. */
+  overflow-wrap: break-word;
+  hyphens: auto;
   border: 0;
   border-radius: 9px;
   background: transparent;
@@ -165,11 +173,38 @@
     0 2px 6px rgb(0 0 0 / 0.35);
 }
 
+.segmentLabel {
+  display: block;
+}
+
 .segmentSub {
   display: block;
+  margin-top: 1px;
   font-size: 11px;
   color: var(--text-3);
   font-weight: 500;
+}
+
+/* Lista vertical quando três opções compridas não cabem lado a lado. */
+@container segmented (max-width: 380px) {
+  .segmented[data-stackable] {
+    grid-auto-flow: row;
+    grid-auto-rows: auto;
+  }
+
+  .segmented[data-stackable] .segment {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-4);
+    text-align: left;
+  }
+
+  .segmented[data-stackable] .segmentSub {
+    margin-top: 0;
+    font-size: var(--fs-xs);
+  }
 }
 
 /* ---------- Interruptor ---------- */
@@ -231,6 +266,9 @@
 }
 
 .input {
+  /* Campo de texto tem largura própria (atributo size): sem isto, estoura cartões estreitos. */
+  width: 100%;
+  min-width: 0;
   min-height: 48px;
   padding: 0 var(--s-4);
   border-radius: var(--r-md);
@@ -251,6 +289,21 @@
 
 .input[aria-invalid="true"] {
   border-color: var(--bad);
+}
+
+/* Código de sala: seis caracteres espaçados, centralizados, sem passar da largura do campo. */
+.codeInput {
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.32em;
+  /* O espaçamento também entra depois do último caractere: compensa para centralizar de verdade. */
+  text-indent: 0.32em;
+  font-size: clamp(var(--fs-lg), 5.5vw, var(--fs-xl));
+}
+
+.codeInput::placeholder {
+  color: var(--text-3);
+  opacity: 0.55;
 }
 
 .error {

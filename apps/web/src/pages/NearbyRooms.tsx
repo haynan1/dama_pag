@@ -5,6 +5,13 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Button, Card, ui } from '../components/ui.tsx';
 import { useMe } from '../lib/queries.ts';
+import {
+  isLanHost,
+  openServer,
+  probeServer,
+  rememberServer,
+  DEFAULT_PORT as SERVER_PORT,
+} from '../platform/lan.ts';
 import { joinRoom } from '../room/guest.ts';
 import {
   DEFAULT_ROOM_PORT,
@@ -23,17 +30,49 @@ type Target = { kind: 'found'; room: FoundRoom } | { kind: 'manual' };
 const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const ADDRESS = new RegExp(`^(?<host>${OCTET}(?:\\.${OCTET}){3})(?::(?<port>\\d{2,5}))?$`);
 
-/** "192.168.0.12" ou "192.168.0.12:5811" → host e porta; o resto é recusado aqui mesmo. */
-export function parseRoomAddress(raw: string): { host: string; port: number } | null {
-  const m = ADDRESS.exec(raw.trim());
-  if (!m) return null;
-  const port = m.groups?.['port'] ? Number(m.groups['port']) : DEFAULT_ROOM_PORT;
-  return port >= 1024 && port <= 65535 ? { host: m.groups!['host']!, port } : null;
+/**
+ * Para onde vai um endereço digitado. A sala pode estar num celular (porta 5811, protocolo da sala)
+ * ou num computador com o servidor Dama (porta 5810, a página dele). Sem porta, tenta o celular e,
+ * se ninguém atender ali, o computador.
+ */
+export type RoomRoute =
+  | { readonly kind: 'phone'; readonly host: string; readonly port: number }
+  | { readonly kind: 'computer'; readonly origin: string }
+  | { readonly kind: 'either'; readonly host: string };
+
+export function routeRoomAddress(raw: string): RoomRoute | null {
+  let text = raw.trim();
+  // Endereço copiado inteiro da tela (http://192.168.0.12:5811/ ou .../sala/K7QX2M): só a origem.
+  const url = /^https?:\/\//i.exec(text) ? safeUrl(text) : null;
+  if (url) {
+    if (url.protocol !== 'http:' || url.username || url.password) return null;
+    text = url.port ? `${url.hostname}:${url.port}` : url.hostname;
+  }
+  const m = ADDRESS.exec(text);
+  if (!m || !isLanHost(m.groups!['host']!)) return null;
+  const host = m.groups!['host']!;
+  const rawPort = m.groups?.['port'];
+  if (!rawPort) return { kind: 'either', host };
+  const port = Number(rawPort);
+  if (port < 1024 || port > 65535) return null;
+  return port === SERVER_PORT
+    ? { kind: 'computer', origin: `http://${host}:${port}` }
+    : { kind: 'phone', host, port };
+}
+
+function safeUrl(text: string): URL | null {
+  try {
+    return new URL(text);
+  } catch (err) {
+    if (err instanceof TypeError) return null;
+    throw err;
+  }
 }
 
 /**
- * Entrar numa sala aberta em outro celular da mesma Wi-Fi. As salas aparecem sozinhas (mDNS);
- * se a rede bloquear o anúncio, dá para digitar o endereço que a outra tela mostra.
+ * Entrar numa sala da mesma Wi-Fi. Salas de celular aparecem sozinhas (mDNS); se a rede bloquear o
+ * anúncio, ou se a sala estiver num computador com o servidor Dama, digita-se o endereço que a
+ * outra tela mostra.
  */
 export function NearbyRooms() {
   const me = useMe();
@@ -100,22 +139,43 @@ export function NearbyRooms() {
       setError('O código tem 6 letras e números, como K7QX2M.');
       return;
     }
-    const where =
+    const route: RoomRoute | null =
       target.kind === 'found'
-        ? { host: target.room.host, port: target.room.port }
-        : parseRoomAddress(address);
-    if (!where) {
-      setError('Endereço inválido. Use o que aparece na tela do outro celular, como 192.168.0.12.');
+        ? { kind: 'phone', host: target.room.host, port: target.room.port }
+        : routeRoomAddress(address);
+    if (!route) {
+      setError('Endereço inválido. Use o que aparece na tela do outro aparelho, como 192.168.0.12.');
       return;
     }
     setJoining(true);
     setError(null);
+    const fail = (text: string) => {
+      setError(text);
+      setJoining(false);
+    };
+    // Computador: confirma que há um servidor Dama ali e abre a sala na página dele.
+    const toComputer = async (origin: string, fromEither: boolean) => {
+      const probe = await probeServer(origin);
+      if (!probe.ok) {
+        return fail(
+          fromEither || probe.reason === 'unreachable'
+            ? JOIN_FAILURE_TEXT.unreachable
+            : 'Há algo nesse endereço, mas não é o Dama. Confira a porta.',
+        );
+      }
+      await rememberServer(origin).catch(() => undefined);
+      openServer(origin, `/sala/${clean}`);
+    };
+    if (route.kind === 'computer') return toComputer(route.origin, false);
+    const phone = route.kind === 'phone' ? route : { host: route.host, port: DEFAULT_ROOM_PORT };
     try {
-      const session = await joinRoom({ ...where, code: clean, name: me.data?.profile.name ?? 'Convidado' });
+      const session = await joinRoom({ ...phone, code: clean, name: me.data?.profile.name ?? 'Convidado' });
       navigate(`/sala-remota/${session.gameId}`);
     } catch (failure) {
-      setError(JOIN_FAILURE_TEXT[failure as JoinFailure] ?? JOIN_FAILURE_TEXT.unreachable);
-      setJoining(false);
+      if (route.kind === 'either' && (failure === 'unreachable' || failure === 'timeout')) {
+        return toComputer(`http://${route.host}:${SERVER_PORT}`, true);
+      }
+      fail(JOIN_FAILURE_TEXT[failure as JoinFailure] ?? JOIN_FAILURE_TEXT.unreachable);
     }
   };
 
@@ -129,7 +189,8 @@ export function NearbyRooms() {
           Entrar numa <em>sala</em>
         </h1>
         <p className={p.lede}>
-          Os dois celulares na mesma Wi-Fi. No outro, toque em Nova partida → Sala → Criar sala neste celular.
+          Na mesma Wi-Fi de quem criou a sala — num celular, tablet ou computador. Digite o código que aparece
+          na tela dele.
         </p>
       </header>
 
@@ -182,7 +243,7 @@ export function NearbyRooms() {
                     <CircleNotch className={s.spin} aria-hidden="true" /> Procurando salas nesta Wi-Fi…
                   </>
                 ) : (
-                  'A busca automática não está disponível nesta rede. Digite o endereço mostrado no outro celular.'
+                  'A busca automática não está disponível nesta rede. Digite o endereço mostrado no outro aparelho.'
                 )}
               </p>
             )}
@@ -192,18 +253,23 @@ export function NearbyRooms() {
                 {target.kind === 'manual' && (
                   <div className={ui.field}>
                     <label htmlFor={addressId} className={ui.label}>
-                      Endereço do outro celular
+                      Endereço do outro aparelho
                     </label>
                     <input
                       id={addressId}
                       className={`${ui.input} mono`}
                       value={address}
-                      onChange={(e) => setAddress(e.target.value.slice(0, 21))}
+                      onChange={(e) => setAddress(e.target.value.slice(0, 64))}
                       placeholder="192.168.0.12"
-                      inputMode="decimal"
+                      inputMode="url"
                       autoComplete="off"
+                      autoCapitalize="none"
                       spellCheck={false}
+                      aria-describedby={`${addressId}-ajuda`}
                     />
+                    <p id={`${addressId}-ajuda`} className={ui.help}>
+                      O que aparece na tela da sala. Num computador, o endereço do Dama aberto nele.
+                    </p>
                   </div>
                 )}
                 <div className={ui.field}>
@@ -214,7 +280,7 @@ export function NearbyRooms() {
                   <input
                     id={codeId}
                     ref={codeRef}
-                    className={`${ui.input} mono ${s.code}`}
+                    className={`${ui.input} ${ui.codeInput} mono`}
                     value={code}
                     onChange={(e) =>
                       setCode(
@@ -241,7 +307,8 @@ export function NearbyRooms() {
                   Entrar na sala
                 </Button>
                 <p className={ui.help}>
-                  O código não trafega pela rede: o outro celular só confere que você o conhece.
+                  Numa sala de celular, o código não trafega pela rede: o outro aparelho só confere que você o
+                  conhece.
                 </p>
               </form>
             )}

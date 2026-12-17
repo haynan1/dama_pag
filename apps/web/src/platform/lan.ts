@@ -143,7 +143,10 @@ export function displayAddress(origin: string): string {
   return origin.replace(/^http:\/\//, '').replace(new RegExp(`:${DEFAULT_PORT}$`), '');
 }
 
-/** Sai do app para o servidor. O histórico fica: o botão voltar na tela inicial dele traz de volta. */
-export function openServer(origin: string): void {
-  location.assign(`${origin}/`);
+/**
+ * Sai do app para o servidor. O histórico fica: o botão voltar na tela inicial dele traz de volta.
+ * `path` é uma rota do próprio servidor (ex.: `/sala/K7QX2M`), sempre montada aqui, nunca digitada.
+ */
+export function openServer(origin: string, path = '/'): void {
+  location.assign(`${origin}${path}`);
 }

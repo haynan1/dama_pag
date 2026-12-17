@@ -2,6 +2,7 @@ package app.dama.campanha;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
@@ -10,24 +11,32 @@ import app.dama.campanha.room.LanAddress;
 import app.dama.campanha.room.PeerPolicy;
 import app.dama.campanha.room.RoomClient;
 import app.dama.campanha.room.RoomServer;
+import app.dama.campanha.room.RoomWeb;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Sala de duas pessoas sem computador: um celular hospeda (RoomServer + anúncio na rede via NSD)
- * e o outro entra (descoberta + RoomClient). A partida continua sendo arbitrada pelo servidor
- * embutido do anfitrião; aqui só passam linhas JSON, opacas para o nativo.
+ * e o outro entra — pelo app (descoberta + RoomClient) ou por qualquer navegador da Wi-Fi, que
+ * recebe da própria sala a página de quem visita (pasta {@code public/sala} do APK). A partida
+ * continua sendo arbitrada pelo servidor embutido do anfitrião; aqui só passam mensagens JSON,
+ * opacas para o nativo.
  *
  * Segurança fica no pacote {@code room} (Java puro, testado na JVM): rede local apenas, código
  * da sala nunca trafega (desafio HMAC), tentativas e ritmo limitados. O anúncio na rede leva só o
@@ -61,7 +70,8 @@ public class LocalRoomPlugin extends Plugin {
                 stopHostingLocked();
                 try {
                     // Política nova a cada sala: o limite de tentativas erradas vale só para ela.
-                    server = RoomServer.start(code, RoomServer.DEFAULT_PORT, hostListener(), new PeerPolicy());
+                    server = RoomServer.start(
+                        code, RoomServer.DEFAULT_PORT, hostListener(), new PeerPolicy(), guestPage());
                 } catch (IllegalArgumentException e) {
                     call.reject("Código de sala inválido", "invalid");
                     return;
@@ -79,6 +89,37 @@ public class LocalRoomPlugin extends Plugin {
                 call.resolve(res);
             }
         });
+    }
+
+    /** Teto por arquivo da página de visita: o maior pedaço do bundle tem poucas centenas de KB. */
+    private static final int MAX_PAGE_FILE = 4 << 20;
+
+    private final Map<String, byte[]> pageCache = new ConcurrentHashMap<>();
+
+    /**
+     * Arquivos da página de visita, dentro do APK (imutáveis enquanto o app não atualiza: ficam em
+     * memória depois da primeira leitura). {@link RoomWeb#resolve} já garantiu que o caminho não
+     * sai da pasta.
+     */
+    private RoomWeb.Files guestPage() {
+        AssetManager assets = getContext().getAssets();
+        return path -> {
+            byte[] cached = pageCache.get(path);
+            if (cached != null) return cached;
+            try (InputStream in = assets.open("public/sala/" + path)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(16 * 1024);
+                byte[] buf = new byte[16 * 1024];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    if (out.size() > MAX_PAGE_FILE) return null;
+                }
+                byte[] bytes = out.toByteArray();
+                pageCache.put(path, bytes);
+                return bytes;
+            } catch (FileNotFoundException missing) {
+                return null;
+            }
+        };
     }
 
     @PluginMethod

@@ -77,35 +77,41 @@ export function Segmented<T extends string | number>({
     const next = options[(i + dir + options.length) % options.length]!;
     onChange(next.value);
   };
+  // Três ou mais opções com nome comprido ou legenda não cabem lado a lado num celular estreito:
+  // ali viram uma lista (ver `@container segmented` no CSS). Opções curtas seguem lado a lado.
+  const stackable = options.length >= 3 && options.some((o) => o.sub || String(o.label).length > 9);
   return (
-    <div
-      className={s.segmented}
-      role="radiogroup"
-      aria-label={label}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-          e.preventDefault();
-          move(1);
-        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          move(-1);
-        }
-      }}
-    >
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
-          className={s.segment}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-          {o.sub && <span className={s.segmentSub}>{o.sub}</span>}
-        </button>
-      ))}
+    <div className={s.segmentedFrame}>
+      <div
+        className={s.segmented}
+        data-stackable={stackable || undefined}
+        role="radiogroup"
+        aria-label={label}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            move(1);
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            move(-1);
+          }
+        }}
+      >
+        {options.map((o) => (
+          <button
+            key={String(o.value)}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            tabIndex={o.value === value ? 0 : -1}
+            className={s.segment}
+            onClick={() => onChange(o.value)}
+          >
+            <span className={s.segmentLabel}>{o.label}</span>
+            {o.sub && <span className={s.segmentSub}>{o.sub}</span>}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -48,7 +48,7 @@ public class RoomServerTest {
             public void onClosed(String peer) {
                 events.add("closed " + peer);
             }
-        }, policy);
+        }, policy, null);
     }
 
     @After
@@ -140,11 +140,19 @@ public class RoomServerTest {
     public void quemNaoFalaOProtocoloSaiSemAutenticar() throws Exception {
         try (Socket raw = new Socket("127.0.0.1", server.port())) {
             BufferedReader in = new BufferedReader(new InputStreamReader(raw.getInputStream(), StandardCharsets.UTF_8));
-            assertTrue(in.readLine().startsWith("DAMA1 CHALLENGE "));
             OutputStream out = raw.getOutputStream();
-            out.write("GET / HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            out.write("DAMA1 JOIN\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            assertTrue(in.readLine().startsWith("DAMA1 CHALLENGE "));
+            out.write("DAMA1 HELLO qualquer-coisa\n".getBytes(StandardCharsets.UTF_8));
             out.flush();
             assertEquals("DAMA1 DENIED version", in.readLine());
+            assertNull(in.readLine());
+        }
+        // Nem o app nem um navegador: a porta fecha sem dizer nada.
+        try (Socket raw = new Socket("127.0.0.1", server.port())) {
+            raw.getOutputStream().write("SSH-2.0-OpenSSH\n".getBytes(StandardCharsets.UTF_8));
+            BufferedReader in = new BufferedReader(new InputStreamReader(raw.getInputStream(), StandardCharsets.UTF_8));
             assertNull(in.readLine());
         }
         assertNull(events.poll(300, TimeUnit.MILLISECONDS));
@@ -162,8 +170,10 @@ public class RoomServerTest {
 
         try (Socket raw = new Socket("127.0.0.1", server.port())) {
             BufferedReader in = new BufferedReader(new InputStreamReader(raw.getInputStream(), StandardCharsets.UTF_8));
-            String nonce = RoomHandshake.parseChallenge(in.readLine());
             OutputStream out = raw.getOutputStream();
+            out.write("DAMA1 JOIN\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String nonce = RoomHandshake.parseChallenge(in.readLine());
             out.write((RoomHandshake.helloLine(CODE, nonce, "aparelho-hostil-0001", "Eva") + "\n").getBytes(StandardCharsets.UTF_8));
             out.flush();
             assertEquals("DAMA1 OK", in.readLine());
@@ -189,16 +199,13 @@ public class RoomServerTest {
 
     @Test
     public void umEnderecoNaoOcupaTodasAsVagasDeHandshake() throws Exception {
-        Socket a = new Socket("127.0.0.1", server.port());
-        Socket b = new Socket("127.0.0.1", server.port());
-        Socket c = new Socket("127.0.0.1", server.port());
-        try {
-            BufferedReader third = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
-            assertNull("terceira conexão pendente do mesmo endereço é fechada", third.readLine());
+        Socket[] held = new Socket[RoomServer.MAX_PENDING_PER_ADDRESS];
+        for (int i = 0; i < held.length; i++) held[i] = new Socket("127.0.0.1", server.port());
+        try (Socket extra = new Socket("127.0.0.1", server.port())) {
+            BufferedReader in = new BufferedReader(new InputStreamReader(extra.getInputStream(), StandardCharsets.UTF_8));
+            assertNull("conexão pendente além do teto do endereço é fechada", in.readLine());
         } finally {
-            a.close();
-            b.close();
-            c.close();
+            for (Socket h : held) h.close();
         }
         // Liberadas as vagas, o convidado entra normalmente.
         Thread.sleep(200);

@@ -61,7 +61,8 @@
 }
 
 .cardBody {
-  padding: var(--s-6);
+  /* 24px no tablet e no computador; um pouco menos no celular estreito, onde cada pixel é do conteúdo. */
+  padding: clamp(var(--s-4), 5.5vw, var(--s-6));
   display: grid;
   gap: var(--s-5);
 }
