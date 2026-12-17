@@ -1,5 +1,6 @@
 import { ArrowSquareOut, ShieldCheck, Vibrate } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import { PieceColorPicker } from '../../components/PieceColors.tsx';
 import { useToast } from '../../components/Toasts.tsx';
 import { Switch } from '../../components/ui.tsx';
 import { privacyOptionsRequired, showPrivacyOptions } from '../../platform/ads.ts';
@@ -63,6 +64,12 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
           }
           description="Toque sutil ao acertar, errar e concluir."
         />
+        <section className={s.settingGroup} aria-labelledby="config-cores">
+          <h3 id="config-cores" className="eyebrow">
+            Cores das peças
+          </h3>
+          <PieceColorPicker />
+        </section>
         <button type="button" className={s.settingRow} onClick={() => void restore()} disabled={restoring}>
           Restaurar compras
           <span className={s.settingHint}>{restoring ? 'Consultando…' : 'Trocou de aparelho?'}</span>

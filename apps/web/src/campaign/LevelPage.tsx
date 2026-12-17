@@ -16,11 +16,13 @@ import {
   CircleNotch,
   Lightbulb,
   MapTrifold,
+  Palette,
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Redirect, useLocation } from 'wouter';
 import { Board, type BoardArrow } from '../components/Board.tsx';
+import { PieceColorsSheet } from '../components/PieceColors.tsx';
 import { Button } from '../components/ui.tsx';
 import { showInterstitial } from '../platform/ads.ts';
 import { onBack } from '../platform/back.ts';
@@ -50,6 +52,7 @@ function LevelView({ level, onRestart }: { level: Level; onRestart: () => void }
   const premium = usePremium();
   const [quitOpen, setQuitOpen] = useState(false);
   const [livesOpen, setLivesOpen] = useState(false);
+  const [colorsOpen, setColorsOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const chapter = chapterOf(level.id);
   const index = levelIndex(level.id);
@@ -194,7 +197,16 @@ function LevelView({ level, onRestart }: { level: Level; onRestart: () => void }
               <ArrowCounterClockwise aria-hidden="true" /> Desfazer
             </Button>
           )}
+          <Button
+            variant="ghost"
+            onClick={() => setColorsOpen(true)}
+            aria-haspopup="dialog"
+            aria-label="Cores das peças"
+          >
+            <Palette aria-hidden="true" /> Cores
+          </Button>
         </div>
+        <PieceColorsSheet open={colorsOpen} onClose={() => setColorsOpen(false)} />
         {session.assists > 0 && !over && (
           <p className={s.fine}>Dicas e lances desfeitos valem menos estrelas.</p>
         )}

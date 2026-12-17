@@ -49,6 +49,19 @@
   --piece-ivory-2: #d9cfbd;
   --piece-ebony-1: #3a3739;
   --piece-ebony-2: #121113;
+  /* Cor de cada lado no tabuleiro: o jogador pode trocar (src/lib/piece-colors.ts). */
+  --piece-white-1: var(--piece-ivory-1);
+  --piece-white-2: var(--piece-ivory-2);
+  --piece-white-ring: rgb(120 96 60 / 0.35);
+  --piece-white-inset: rgb(0 0 0 / 0.1);
+  --piece-white-crown: #b8872f;
+  --piece-white-crown-glow: drop-shadow(0 1px 0 rgb(255 255 255 / 0.4));
+  --piece-black-1: var(--piece-ebony-1);
+  --piece-black-2: var(--piece-ebony-2);
+  --piece-black-ring: rgb(255 255 255 / 0.09);
+  --piece-black-inset: rgb(0 0 0 / 0.5);
+  --piece-black-crown: var(--brass);
+  --piece-black-crown-glow: drop-shadow(0 1px 1px rgb(0 0 0 / 0.6));
 
   /* Tipografia */
   --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;

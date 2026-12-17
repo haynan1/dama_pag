@@ -16,6 +16,7 @@ import {
   Broom,
   Cpu,
   GridFour,
+  Palette,
   TreeStructure,
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -24,6 +25,7 @@ import { Board, type BoardArrow } from '../components/Board.tsx';
 import g from '../components/game/game.module.css';
 import { LookaheadTree } from '../components/game/LookaheadTree.tsx';
 import { WatchBar } from '../components/game/WatchBar.tsx';
+import { PieceColorsSheet } from '../components/PieceColors.tsx';
 import { useToast } from '../components/Toasts.tsx';
 import { Button, Card, Segmented, Skeleton, ui } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
@@ -70,6 +72,7 @@ export default function Analysis() {
   const [preview, setPreview] = useState<BoardArrow[] | null>(null);
   const [fenInput, setFenInput] = useState('');
   const [coordinates, setCoordinates] = useCoordinates();
+  const [colorsOpen, setColorsOpen] = useState(false);
 
   const current = steps.at(-1)!;
   const position = useMemo(() => Position.fromFen(variant, current.fen), [variant, current.fen]);
@@ -188,6 +191,7 @@ export default function Analysis() {
             }
             label={`Tabuleiro de análise. ${side === 'white' ? 'Brancas' : 'Pretas'} jogam.`}
           />
+          <PieceColorsSheet open={colorsOpen} onClose={() => setColorsOpen(false)} />
           {playback.active ? (
             <WatchBar playback={playback} />
           ) : (
@@ -207,6 +211,9 @@ export default function Analysis() {
               </Button>
               <Button variant="ghost" onClick={() => setCoordinates(!coordinates)} aria-pressed={coordinates}>
                 <GridFour weight={coordinates ? 'fill' : 'regular'} aria-hidden="true" /> Casas
+              </Button>
+              <Button variant="ghost" onClick={() => setColorsOpen(true)} aria-haspopup="dialog">
+                <Palette aria-hidden="true" /> Cores
               </Button>
               <Button variant="ghost" onClick={() => reset(variant)}>
                 <Broom aria-hidden="true" /> Reiniciar

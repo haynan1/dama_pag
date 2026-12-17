@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import { type Pace, TEMPO } from '../lib/motion.ts';
+import '../lib/piece-colors.ts';
 import { useCoordinates } from '../lib/preferences.ts';
 import styles from './Board.module.css';
 
@@ -626,7 +627,7 @@ export function Piece({ value }: { value: number }) {
   const white = value > 0;
   const king = Math.abs(value) === 2;
   return (
-    <div className={`${styles.piece} ${white ? styles.ivory : styles.ebony}`}>
+    <div className={`${styles.piece} ${white ? styles.sideWhite : styles.sideBlack}`}>
       <div className={styles.inner}>{king && <Crown weight="fill" className={styles.crown} />}</div>
     </div>
   );

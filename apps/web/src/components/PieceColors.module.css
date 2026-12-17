@@ -1,0 +1,156 @@
+.title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(2.2rem, 9vw, 3rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.picker {
+  display: grid;
+  gap: var(--s-5);
+  margin-top: var(--s-2);
+}
+
+/* Prévia: quatro casas escuras do tabuleiro, com pedra e dama de cada lado. */
+.stage {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.05),
+    0 0 0 6px var(--board-frame),
+    0 18px 40px -20px rgb(0 0 0 / 0.9);
+  margin: 6px;
+}
+
+.stageSquare {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  background-image:
+    repeating-linear-gradient(98deg, rgb(0 0 0 / 0.06) 0 1px, transparent 1px 6px),
+    linear-gradient(135deg, var(--sq-dark), var(--sq-dark-2));
+}
+
+.stageSquare:nth-child(even) {
+  background-image:
+    repeating-linear-gradient(98deg, rgb(0 0 0 / 0.06) 0 1px, transparent 1px 6px),
+    linear-gradient(135deg, var(--sq-dark-2), var(--sq-dark));
+}
+
+.group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.legend {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: 0;
+  margin-bottom: var(--s-3);
+  font-weight: 600;
+}
+
+.current {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+@media (max-width: 380px) {
+  .swatches {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.radio {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dot {
+  width: min(44px, 100%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 35% 30%, var(--sw1), var(--sw2) 72%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    0 4px 8px -4px rgb(0 0 0 / 0.7);
+  transition:
+    transform var(--t-fast) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out);
+  pointer-events: none;
+}
+
+.dot[data-tone="light"] {
+  color: rgb(22 18 11 / 0.82);
+}
+
+.dot[data-tone="dark"] {
+  color: rgb(255 255 255 / 0.92);
+}
+
+.dot svg {
+  width: 45%;
+  height: 45%;
+}
+
+.swatch:hover .dot {
+  transform: scale(1.06);
+}
+
+.radio:checked + .dot {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--brass-strong),
+    0 6px 12px -4px rgb(0 0 0 / 0.7);
+  animation: chosen var(--t-slow) var(--ease-spring);
+}
+
+.radio:focus-visible + .dot {
+  outline: 3px solid var(--brass-strong);
+  outline-offset: 4px;
+}
+
+@keyframes chosen {
+  from {
+    transform: scale(0.86);
+  }
+}
+
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}

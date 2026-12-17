@@ -11,6 +11,7 @@ import {
   Flag,
   GridFour,
   Handshake,
+  Palette,
   WifiSlash,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -22,6 +23,7 @@ import { MoveList } from '../components/game/MoveList.tsx';
 import { PlayerCard } from '../components/game/PlayerCard.tsx';
 import { ResultDialog } from '../components/game/ResultDialog.tsx';
 import { WatchBar } from '../components/game/WatchBar.tsx';
+import { PieceColorsSheet } from '../components/PieceColors.tsx';
 import { useToast } from '../components/Toasts.tsx';
 import { Badge, Button, Card, Segmented, Skeleton } from '../components/ui.tsx';
 import { copyText } from '../lib/clipboard.ts';
@@ -48,6 +50,7 @@ export function GamePage({ id }: { id: string }) {
   const [dialogClosed, setDialogClosed] = useState(false);
   const fullscreen = useFullscreen({ restore: true });
   const [coordinates, setCoordinates] = useCoordinates();
+  const [colorsOpen, setColorsOpen] = useState(false);
   // Encenação a partir da posição confirmada pelo servidor; qualquer lance novo a encerra.
   const boardColRef = useRef<HTMLDivElement>(null);
   const playback = usePlayback(game?.variant, game?.fen, boardColRef);
@@ -255,6 +258,7 @@ export function GamePage({ id }: { id: string }) {
         </div>
         <div className={s.playerBottom}>{player(bottom)}</div>
 
+        <PieceColorsSheet open={colorsOpen} onClose={() => setColorsOpen(false)} />
         {playback.active ? (
           <div className={s.watch}>
             <WatchBar playback={playback} />
@@ -274,6 +278,16 @@ export function GamePage({ id }: { id: string }) {
             >
               <GridFour weight={coordinates ? 'fill' : 'regular'} aria-hidden="true" />
               <span className={s.controlLabel}>Casas</span>
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => setColorsOpen(true)}
+              aria-haspopup="dialog"
+              aria-label="Cores das peças"
+              title="Trocar a cor das peças"
+            >
+              <Palette aria-hidden="true" />
+              <span className={s.controlLabel}>Cores</span>
             </Button>
             {game.canUndo && (
               <Button variant="ghost" onClick={() => live.send({ type: 'undo' })} aria-label="Desfazer lance">
