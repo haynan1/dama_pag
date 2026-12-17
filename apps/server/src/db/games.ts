@@ -1,5 +1,5 @@
 import type { EndReason, VariantId } from '@dama/engine';
-import type { GameStatus, GameSummaryView, ReviewView, Side } from '@dama/protocol';
+import type { GameMode, GameStatus, GameSummaryView, ReviewView, Side } from '@dama/protocol';
 import { nowIso } from './ids.ts';
 import type { SqlDatabase } from './sql.ts';
 
@@ -16,7 +16,7 @@ export interface ClockState {
 export interface GameRecord {
   id: string;
   variant: VariantId;
-  mode: 'ai' | 'lan';
+  mode: GameMode;
   status: GameStatus;
   roomCode: string | null;
   whiteId: string | null;
@@ -45,7 +45,9 @@ export interface GameRecord {
 interface GameRow {
   id: string;
   variant: VariantId;
+  /** Coluna com CHECK (ai, lan): a partida no mesmo aparelho é `lan` + `local = 1` (migração 2). */
   mode: 'ai' | 'lan';
+  local: number;
   status: GameStatus;
   room_code: string | null;
   white_id: string | null;
@@ -75,7 +77,7 @@ function fromRow(r: GameRow): GameRecord {
   return {
     id: r.id,
     variant: r.variant,
-    mode: r.mode,
+    mode: r.local === 1 ? 'local' : r.mode,
     status: r.status,
     roomCode: r.room_code,
     whiteId: r.white_id,
@@ -106,7 +108,8 @@ function toParams(g: GameRecord): Record<string, string | number | null> {
   return {
     id: g.id,
     variant: g.variant,
-    mode: g.mode,
+    mode: g.mode === 'local' ? 'lan' : g.mode,
+    local: g.mode === 'local' ? 1 : 0,
     status: g.status,
     room_code: g.roomCode,
     white_id: g.whiteId,
@@ -137,6 +140,7 @@ const FIELDS = [
   'id',
   'variant',
   'mode',
+  'local',
   'status',
   'room_code',
   'white_id',
@@ -201,6 +205,18 @@ export class GameRepo {
   byId(id: string): GameRecord | undefined {
     const row = this.db.get<GameRow>('SELECT * FROM games WHERE id = :id', { id });
     return row ? fromRow(row) : undefined;
+  }
+
+  exists(id: string): boolean {
+    return this.db.get<{ one: number }>('SELECT 1 AS one FROM games WHERE id = :id', { id }) !== undefined;
+  }
+
+  /** Código em uso por qualquer partida que ainda não terminou (coluna UNIQUE). */
+  roomCodeTaken(code: string): boolean {
+    return (
+      this.db.get<{ one: number }>('SELECT 1 AS one FROM games WHERE room_code = :code', { code }) !==
+      undefined
+    );
   }
 
   byRoomCode(code: string): GameRecord | undefined {
@@ -280,7 +296,15 @@ export class GameRepo {
 }
 
 export function summarize(g: GameRecord, profileId: string): GameSummaryView {
-  const you: Side | null = g.whiteId === profileId ? 'white' : g.blackId === profileId ? 'black' : null;
+  // No mesmo aparelho os dois lugares são do dono: não há "você" nem resultado pessoal.
+  const local = g.mode === 'local';
+  const you: Side | null = local
+    ? null
+    : g.whiteId === profileId
+      ? 'white'
+      : g.blackId === profileId
+        ? 'black'
+        : null;
   const outcome =
     g.status !== 'finished' || !you ? null : g.winner === null ? 'draw' : g.winner === you ? 'win' : 'loss';
   return {
@@ -289,9 +313,11 @@ export function summarize(g: GameRecord, profileId: string): GameSummaryView {
     mode: g.mode,
     status: g.status,
     you,
-    opponent: you === 'white' ? g.blackName : g.whiteName,
+    opponent: local ? `${g.whiteName} × ${g.blackName}` : you === 'white' ? g.blackName : g.whiteName,
     aiLevel: g.aiLevel,
     outcome,
+    winner: g.status === 'finished' ? g.winner : null,
+    names: { white: g.whiteName, black: g.blackName },
     reason: g.endReason,
     plies: g.moves.length,
     accuracy: you === 'white' ? g.whiteAccuracy : you === 'black' ? g.blackAccuracy : null,

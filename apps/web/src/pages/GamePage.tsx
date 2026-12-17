@@ -12,6 +12,7 @@ import {
   GridFour,
   Handshake,
   Palette,
+  WifiHigh,
   WifiSlash,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -33,13 +34,27 @@ import { useCoordinates } from '../lib/preferences.ts';
 import { useMeta } from '../lib/queries.ts';
 import { useGame } from '../lib/useGame.ts';
 import { usePlayback } from '../lib/usePlayback.ts';
+import { TARGET } from '../platform/runtime.ts';
+import { ensureHosting, type HostState, useHostState } from '../room/host.ts';
+import { DEFAULT_ROOM_PORT as ROOM_PORT, ROOMS_AVAILABLE } from '../room/native.ts';
 import s from './GamePage.module.css';
 
 type Tab = 'mentor' | 'moves';
 
-export function GamePage({ id }: { id: string }) {
+/**
+ * `remote`: a partida vive no celular de outra pessoa (sala hospedada lá); esta tela só a mostra e
+ * manda os lances por aquela conexão (ver room/guest.ts e RemoteGame.tsx).
+ */
+export function GamePage({ id, remote = false }: { id: string; remote?: boolean }) {
   const live = useGame(id);
   const { game, display } = live;
+  const host = useHostState();
+  // Sala entre celulares: este aparelho abre a porta na Wi-Fi enquanto a partida não termina.
+  const hosts =
+    ROOMS_AVAILABLE && !remote && game?.mode === 'lan' && game.you !== null && game.status !== 'finished';
+  useEffect(() => {
+    if (hosts) ensureHosting(id);
+  }, [hosts, id]);
   const meta = useMeta();
   const toast = useToast();
   const [flipped, setFlipped] = useState(false);
@@ -117,12 +132,16 @@ export function GamePage({ id }: { id: string }) {
   }
 
   const you = game.you;
+  // Mesmo aparelho: quem tem a vez joga por ali; o tabuleiro fica parado (brancas embaixo).
+  const local = game.mode === 'local';
+  const active = game.status === 'active';
+  const actor: Side | null = local ? (active ? game.turn : null) : you;
   const baseOrientation: Side = you ?? 'white';
   const orientation: Side = flipped ? (baseOrientation === 'white' ? 'black' : 'white') : baseOrientation;
   const top: Side = orientation === 'white' ? 'black' : 'white';
   const bottom: Side = orientation;
-  const active = game.status === 'active';
-  const yourTurn = active && you !== null && game.turn === you && !game.paused;
+  const yourTurn = active && actor !== null && game.turn === actor && !game.paused;
+  const nameOf = (side: Side) => game.players[side].name;
   const activeTab: Tab = tab ?? (game.mentor ? 'mentor' : 'moves');
   const lastEval = game.reviews.at(-1)?.evalWhite ?? live.lastReview?.evalWhite ?? 0;
   const showEval = game.mentor || game.status === 'finished';
@@ -142,12 +161,14 @@ export function GamePage({ id }: { id: string }) {
     if (game.status === 'waiting') return 'Aguardando adversário';
     if (game.result) {
       const r = game.result;
+      if (local && r.winner) return `${nameOf(r.winner)} venceu por ${REASON_LABEL[r.reason]}`;
       return r.winner
         ? `${SIDE_LABEL[r.winner]} venceram por ${REASON_LABEL[r.reason]}`
         : `Empate por ${REASON_LABEL[r.reason]}`;
     }
     if (frame) return 'Assistindo a linha';
     if (game.paused) return 'Modo estudo — partida pausada';
+    if (local) return `Vez de ${nameOf(game.turn)} · ${SIDE_LABEL[game.turn].toLowerCase()}`;
     if (yourTurn) return 'Sua vez';
     if (game.aiThinking) return 'IA pensando…';
     return `Vez das ${SIDE_LABEL[game.turn].toLowerCase()}`;
@@ -157,7 +178,8 @@ export function GamePage({ id }: { id: string }) {
     <PlayerCard
       side={side}
       player={game.players[side]}
-      isYou={you === side}
+      isYou={!local && you === side}
+      local={local}
       toMove={active && game.turn === side}
       thinking={game.aiThinking && game.turn === side}
       pieces={counts[side]}
@@ -211,7 +233,7 @@ export function GamePage({ id }: { id: string }) {
               variant={game.variant}
               fen={frame?.fen ?? display.fen}
               orientation={orientation}
-              movable={yourTurn && !frame ? you : null}
+              movable={yourTurn && !frame ? actor : null}
               onMove={(key) => live.move(key)}
               lastMove={frame ? frame.lastMove : display.lastMove}
               pace={frame?.pace ?? (display.lastMoveByOpponent ? 'opponent' : 'own')}
@@ -219,7 +241,15 @@ export function GamePage({ id }: { id: string }) {
               highlight={highlight}
               label={`Tabuleiro ${VARIANTS[game.variant].short}. ${statusText}.`}
             />
-            {game.status === 'waiting' && (
+            {game.status === 'waiting' && TARGET === 'app' && (
+              <DeviceRoom
+                code={game.roomCode}
+                host={host}
+                onRetry={() => ensureHosting(id)}
+                onCancel={() => live.send({ type: 'resign' })}
+              />
+            )}
+            {game.status === 'waiting' && TARGET !== 'app' && (
               <div className={s.waiting}>
                 <p className="eyebrow">Convide alguém da sua rede</p>
                 <p className={s.roomCode}>
@@ -290,12 +320,26 @@ export function GamePage({ id }: { id: string }) {
               <span className={s.controlLabel}>Cores</span>
             </Button>
             {game.canUndo && (
-              <Button variant="ghost" onClick={() => live.send({ type: 'undo' })} aria-label="Desfazer lance">
+              <Button
+                variant="ghost"
+                onClick={() => live.send({ type: 'undo' })}
+                aria-label={local ? 'Voltar um lance' : 'Desfazer lance'}
+              >
                 <ArrowCounterClockwise aria-hidden="true" />
-                <span className={s.controlLabel}>Desfazer</span>
+                <span className={s.controlLabel}>{local ? 'Voltar' : 'Desfazer'}</span>
               </Button>
             )}
-            {active && you && (
+            {active && local && (
+              <LocalActions
+                key={ply}
+                white={nameOf('white')}
+                black={nameOf('black')}
+                turn={game.turn}
+                onDraw={() => live.send({ type: 'draw', action: 'offer' })}
+                onResign={(side) => live.send({ type: 'resign', side })}
+              />
+            )}
+            {active && you && !local && (
               <>
                 <Button
                   variant="ghost"
@@ -401,6 +445,142 @@ export function GamePage({ id }: { id: string }) {
       {game.status === 'finished' && game.result && !dialogClosed && (
         <ResultDialog game={game} rewards={live.rewards} onClose={() => setDialogClosed(true)} />
       )}
+    </div>
+  );
+}
+
+/** Empate e abandono quando os dois dividem o aparelho: cada ação pede a confirmação de quem age. */
+function LocalActions({
+  white,
+  black,
+  turn,
+  onDraw,
+  onResign,
+}: {
+  white: string;
+  black: string;
+  turn: Side;
+  onDraw: () => void;
+  onResign: (side: Side) => void;
+}) {
+  const [confirm, setConfirm] = useState<'draw' | 'resign' | null>(null);
+  if (confirm === 'draw') {
+    return (
+      <div className={s.confirmGroup} role="group" aria-label="Confirmar empate">
+        <Button variant="primary" onClick={onDraw} autoFocus>
+          <Handshake weight="fill" aria-hidden="true" /> Os dois aceitam
+        </Button>
+        <Button variant="ghost" onClick={() => setConfirm(null)}>
+          Voltar
+        </Button>
+      </div>
+    );
+  }
+  if (confirm === 'resign') {
+    // Quem tem a vez vem primeiro: é quase sempre quem desiste.
+    const order: Side[] = turn === 'white' ? ['white', 'black'] : ['black', 'white'];
+    return (
+      <div className={s.confirmGroup} role="group" aria-label="Quem abandona?">
+        {order.map((side, i) => (
+          <Button key={side} variant="danger" onClick={() => onResign(side)} autoFocus={i === 0}>
+            <Flag weight="fill" aria-hidden="true" /> {side === 'white' ? white : black} abandona
+          </Button>
+        ))}
+        <Button variant="ghost" onClick={() => setConfirm(null)}>
+          Voltar
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setConfirm('draw')} aria-label="Combinar empate">
+        <Handshake aria-hidden="true" />
+        <span className={s.controlLabel}>Empate</span>
+      </Button>
+      <Button variant="ghost" onClick={() => setConfirm('resign')} aria-label="Abandonar partida">
+        <Flag aria-hidden="true" />
+        <span className={s.controlLabel}>Abandonar</span>
+      </Button>
+    </>
+  );
+}
+
+/** Sala aberta neste celular: o código para ditar e, se a busca automática falhar, o endereço. */
+function DeviceRoom({
+  code,
+  host,
+  onRetry,
+  onCancel,
+}: {
+  code: string | null;
+  host: HostState;
+  onRetry: () => void;
+  onCancel: () => void;
+}) {
+  const toast = useToast();
+  return (
+    <div className={s.waiting}>
+      <p className="eyebrow">{host.status === 'open' ? 'Sala aberta neste celular' : 'Sala neste celular'}</p>
+      <p className={s.roomCode}>
+        <span className="visually-hidden">Código da sala: </span>
+        {code}
+      </p>
+      {host.status === 'open' && (
+        <>
+          <p className={s.waitingHelp}>
+            No outro celular, na mesma Wi-Fi: <strong>Jogar com outra pessoa → Entrar numa sala</strong>.
+          </p>
+          {host.addresses.length > 0 && (
+            <div className={s.inviteList}>
+              <span className={s.waitingHelp}>Se a sala não aparecer, digite lá:</span>
+              {host.addresses.map((a) => {
+                const address = host.port === ROOM_PORT ? a : `${a}:${host.port}`;
+                return (
+                  <button
+                    key={a}
+                    type="button"
+                    className={`${s.invite} mono`}
+                    onClick={() =>
+                      void copyText(address).then((ok) =>
+                        toast(ok ? 'Endereço copiado' : 'Não foi possível copiar.', ok ? 'success' : 'error'),
+                      )
+                    }
+                    aria-label={`Copiar endereço ${address}`}
+                  >
+                    {address}
+                    <Copy aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className={s.waitingNote}>
+            <CircleNotch className={s.spin} aria-hidden="true" /> Aguardando o outro celular entrar…
+          </p>
+        </>
+      )}
+      {host.status === 'opening' && (
+        <p className={s.waitingNote}>
+          <CircleNotch className={s.spin} aria-hidden="true" /> Abrindo a sala na Wi-Fi…
+        </p>
+      )}
+      {host.status === 'error' && (
+        <>
+          <p className={s.waitingHelp} role="alert">
+            {host.message} Confira se a Wi-Fi está ligada.
+          </p>
+          <Button onClick={onRetry}>
+            <WifiHigh aria-hidden="true" /> Tentar de novo
+          </Button>
+        </>
+      )}
+      {!ROOMS_AVAILABLE && (
+        <p className={s.waitingHelp}>Salas entre celulares funcionam no app Android instalado.</p>
+      )}
+      <Button variant="ghost" onClick={onCancel}>
+        Cancelar sala
+      </Button>
     </div>
   );
 }

@@ -129,4 +129,27 @@ export const MIGRATIONS: readonly {
       CREATE INDEX study_cases_due ON study_cases (profile_id, due_at);
     `,
   },
+  {
+    version: 2,
+    name: 'local-games',
+    // Partida de duas pessoas no mesmo aparelho. O CHECK de `mode` (ai, lan) não muda: mudar exigiria
+    // recriar `games`, e com foreign_keys ligado o DROP da tabela antiga apagaria em cascata as
+    // revisões. A coluna nova marca a partida; o repositório a expõe como mode = 'local'.
+    sql: `
+      ALTER TABLE games ADD COLUMN local INTEGER NOT NULL DEFAULT 0 CHECK (local IN (0, 1));
+    `,
+  },
+  {
+    version: 3,
+    name: 'remote-peers',
+    // Aparelhos que entraram numa sala hospedada neste celular. Cada um ganha um perfil próprio aqui
+    // (dono do lugar na partida), reconhecido pelo id aleatório do aparelho quando volta de uma queda.
+    sql: `
+      CREATE TABLE remote_peers (
+        device_id   TEXT PRIMARY KEY,
+        profile_id  TEXT NOT NULL UNIQUE REFERENCES profiles (id) ON DELETE CASCADE,
+        created_at  TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

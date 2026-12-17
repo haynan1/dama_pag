@@ -101,7 +101,7 @@ export default function Review({ id }: { id: string }) {
       await api.createStudy({
         variant: g.variant,
         fen: view.fen,
-        title: `Posição do lance ${Math.floor((current + 1) / 2) + 1} contra ${g.opponent}`,
+        title: `Posição do lance ${Math.floor((current + 1) / 2) + 1} ${g.mode === 'local' ? 'de' : 'contra'} ${g.opponent}`,
         gameId: g.id,
         ply: current + 1,
       });
@@ -115,8 +115,14 @@ export default function Review({ id }: { id: string }) {
     }
   };
 
-  const outcomeLabel =
-    g.outcome === 'win'
+  const local = g.mode === 'local';
+  const outcomeLabel = local
+    ? g.status !== 'finished'
+      ? 'Em andamento'
+      : g.winner
+        ? `Vitória de ${g.names[g.winner]}`
+        : 'Empate'
+    : g.outcome === 'win'
       ? 'Vitória'
       : g.outcome === 'loss'
         ? 'Derrota'
@@ -132,7 +138,7 @@ export default function Review({ id }: { id: string }) {
             {variant.name} {variant.short} · {g.reason ? REASON_LABEL[g.reason] : 'em andamento'}
           </p>
           <h1 className={p.title}>
-            {outcomeLabel} <em>contra {g.opponent}</em>
+            {outcomeLabel} <em>{local ? `· ${g.names.white} × ${g.names.black}` : `contra ${g.opponent}`}</em>
           </h1>
         </div>
         <div className={p.row}>

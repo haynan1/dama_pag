@@ -45,4 +45,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      Sala entre dois celulares na mesma Wi-Fi: o anúncio e a busca da sala usam mDNS (multicast).
+      Sem esta trava, muitos aparelhos descartam pacotes multicast para economizar bateria.
+    -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 </manifest>

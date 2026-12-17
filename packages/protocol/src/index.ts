@@ -25,7 +25,21 @@ export function profileNameError(raw: string): string | null {
 
 export const ROOM_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 
-export type { AnalysisRequest, ClientMessage, CreateGameInput } from './schemas.ts';
+/**
+ * Identificador de um aparelho que entra numa sala hospedada em outro celular. Aleatório, gerado
+ * uma vez por instalação: só serve para o anfitrião reconhecer quem volta depois de uma queda.
+ */
+export const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * Como a partida é jogada:
+ * - `ai`: contra a IA;
+ * - `lan`: duas pessoas, cada uma no seu aparelho, numa sala (servidor do computador ou celular);
+ * - `local`: duas pessoas revezando o mesmo aparelho.
+ */
+export type GameMode = 'ai' | 'lan' | 'local';
+
+export type { AnalysisRequest, ClientMessage, CreateGameInput, ImportGameInput } from './schemas.ts';
 
 // =================================================================================================
 // Saídas (servidor → cliente)
@@ -114,7 +128,7 @@ export interface ReviewView {
 export interface GameView {
   readonly id: string;
   readonly variant: VariantId;
-  readonly mode: 'ai' | 'lan';
+  readonly mode: GameMode;
   readonly status: GameStatus;
   readonly roomCode: string | null;
   readonly startFen: string;
@@ -122,6 +136,7 @@ export interface GameView {
   readonly turn: Side;
   readonly moves: readonly MoveView[];
   readonly players: { readonly white: PlayerView; readonly black: PlayerView };
+  /** Seu lado. `null` para quem assiste e no modo `local`, em que o aparelho joga pelos dois. */
   readonly you: Side | null;
   readonly result: ResultView | null;
   readonly clock: ClockView | null;
@@ -182,12 +197,16 @@ export type ServerMessage =
 export interface GameSummaryView {
   readonly id: string;
   readonly variant: VariantId;
-  readonly mode: 'ai' | 'lan';
+  readonly mode: GameMode;
   readonly status: GameStatus;
   readonly you: Side | null;
+  /** Nome do adversário; no modo `local`, os dois nomes ("Ana × Bia"). */
   readonly opponent: string;
   readonly aiLevel: number | null;
   readonly outcome: 'win' | 'loss' | 'draw' | null;
+  /** Quem venceu (partida terminada; `null` também no empate). Usado no modo `local`. */
+  readonly winner: Side | null;
+  readonly names: { readonly white: string; readonly black: string };
   readonly reason: EndReason | null;
   readonly plies: number;
   readonly accuracy: number | null;

@@ -86,7 +86,12 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext): void {
       });
     }
     const pdn = game.pdn({
-      Event: record.mode === 'ai' ? `Contra IA nível ${record.aiLevel}` : 'Partida na rede local',
+      Event:
+        record.mode === 'ai'
+          ? `Contra IA nível ${record.aiLevel}`
+          : record.mode === 'local'
+            ? 'Partida no mesmo aparelho'
+            : 'Partida na rede local',
       Date: record.createdAt.slice(0, 10).replaceAll('-', '.'),
       White: record.whiteName,
       Black: record.blackName,

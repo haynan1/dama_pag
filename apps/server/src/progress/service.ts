@@ -44,6 +44,9 @@ export class ProgressService {
    */
   finishGame(record: GameRecord, game: Game, reviews: readonly ReviewView[]): Map<string, RewardSummary> {
     const out = new Map<string, RewardSummary>();
+    // Duas pessoas no mesmo aparelho: o resultado não é de um perfil só, então não mexe em rating,
+    // XP, sequência nem estudos de ninguém. A partida fica no histórico, com a revisão completa.
+    if (record.mode === 'local') return out;
     const players: { side: Side; id: string }[] = [];
     if (record.whiteId) players.push({ side: 'white', id: record.whiteId });
     if (record.blackId) players.push({ side: 'black', id: record.blackId });

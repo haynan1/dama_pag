@@ -56,7 +56,46 @@ item **Campanha** levava para a tela inicial porque a regra olhava só o user ag
 | Botão voltar | `platform/back.ts`, `platform/native-app.ts` | Fecha a folha aberta → pede confirmação para sair da fase → volta no histórico → na raiz, minimiza o app. |
 | Rede local | `platform/lan.ts`, `campaign/ui/Lan.tsx`, `LanNavigationPlugin.java` | Ver abaixo. |
 
-## Jogar com outra pessoa (rede local)
+## Duas pessoas no mesmo aparelho
+
+**Nova partida → Dois jogadores**: cada lado ganha um nome e as duas pessoas revezam o celular. É uma
+partida comum do servidor embutido (`mode: 'local'`): quem tem a vez joga, *Voltar* desfaz um lance,
+o empate é combinado na hora e o abandono pergunta quem desiste. Não mexe em rating, XP, sequência
+nem estudos de ninguém, mas fica no histórico com a revisão completa. No banco, é `mode = 'lan'` com
+`local = 1` (migração 2) — mudar o `CHECK` de `mode` exigiria recriar `games`, e com `foreign_keys`
+ligado o `DROP` da tabela antiga apagaria as revisões em cascata.
+
+## Sala entre dois celulares (sem computador)
+
+Um celular cria a sala (**Nova partida → Sala → Criar sala neste celular**); o outro, na mesma Wi-Fi,
+toca **Jogar com outra pessoa → Entrar numa sala**, escolhe a sala que aparece sozinha e digita o
+código de 6 letras. A partida inteira roda no servidor embutido do anfitrião, que a arbitra como
+arbitra qualquer partida; o convidado só envia lances e recebe o estado.
+
+```
+convidado: GamePage ─ Socket ─ RemoteTransport ─ LocalRoomPlugin ─ RoomClient ──┐ TCP, Wi-Fi
+anfitrião: servidor embutido ─ connectRemote ─ worker ─ room/host.ts ─ LocalRoomPlugin ─ RoomServer ◄┘
+```
+
+| Camada | Onde | O que garante |
+|---|---|---|
+| Porta e anúncio | `room/RoomServer.java`, NSD `_dama._tcp` | Porta 5811 (outra, se ocupada). O anúncio leva só o nome de quem hospeda, nunca o código. A tela mostra o IP para digitar se a rede bloquear mDNS. |
+| Quem pode bater na porta | `room/PeerPolicy.java` | Só IPv4 privado, link-local e IPv6 ULA; loopback e endereços públicos são recusados antes de qualquer byte. Até 8 handshakes pendentes, 2 por endereço, 5 s cada. |
+| Entrar | `room/RoomHandshake.java` | Desafio e resposta: o convidado prova que sabe o código com HMAC-SHA256(código, nonce + aparelho), comparado em tempo constante. O código nunca trafega; trocar o id do aparelho no caminho invalida a prova. |
+| Adivinhar o código | `PeerPolicy` | 5 erros por endereço a cada 10 min e 20 no total por sala (política nova a cada sala). São ~30 bits de código: adivinhar deixa de ser viável. |
+| Depois de entrar | `RoomServer` | Linha de até 4 KB, 30 mensagens de rajada e 10/s, 75 s de silêncio no máximo, fila de saída limitada. Quem não sabe o código nunca chega ao JavaScript. |
+| Partida | `embedded.ts` `connectRemote` | O visitante ganha um perfil próprio no anfitrião (tabela `remote_peers`, migração 3), só alcança a partida hospedada e tudo passa pela mesma validação zod e regras da sessão. Terceiro aparelho: `room-full`. |
+| Volta depois de cair | `room/guest.ts` | Reconexão automática com o mesmo código; o anfitrião reconhece o aparelho pelo id aleatório e devolve o mesmo lugar. |
+| Histórico do convidado | `POST /api/games/import` (só no app) | No fim, a partida entra no histórico de quem foi convidado: os lances são refeitos pelo motor e o resultado precisa conferir. Vale XP e estudos; não mexe no rating (o adversário vive em outro aparelho). |
+
+Permissão nova: `CHANGE_WIFI_MULTICAST_STATE` (normal, sem pergunta ao usuário), para a busca por mDNS.
+A sala fecha 90 s depois do fim da partida (tempo de o convidado receber o resultado), ou ao cancelar.
+
+**Risco residual, aceito:** depois do desafio, a conversa na Wi-Fi é TCP sem criptografia. Quem já
+controla a rede (ARP spoofing) poderia ver e alterar lances de uma partida de damas; não consegue
+descobrir o código. TLS exigiria certificado e troca de chave entre aparelhos — desproporcional aqui.
+
+## Jogar com outra pessoa (rede local, com computador)
 
 Para partidas entre aparelhos, o app **navega até a origem do servidor** (`http://192.168.x.x:5810`) na própria WebView, em vez de
 chamar a API de longe. Assim nada muda no servidor: cookie de sessão `SameSite=Strict`, CSP `'self'`
@@ -188,6 +227,12 @@ Os testes cobrem a lógica; isto cobre o que só se vê no aparelho:
   (é a chave do progresso salvo).
 
 ## Limites conhecidos
+
+- **Rede de visitantes isola aparelhos.** Wi-Fi de hotel, escola ou "convidados" costuma bloquear
+  conexões entre celulares: a sala aparece mas não conecta. Use um roteador doméstico ou o ponto de
+  acesso de um dos celulares.
+- **Proteção de rede local do Android.** Ao subir o `targetSdk` para a versão que exigir a permissão
+  de rede local, peça-a antes de abrir ou procurar salas (hoje o alvo é o SDK 36, que não exige).
 
 - **Vidas e estrelas ficam no aparelho.** Quem mexe no relógio consegue acelerar a recarga (mitigado,
   não eliminado) — o mesmo trade-off de jogos casuais offline. Sincronização em nuvem (Play Games

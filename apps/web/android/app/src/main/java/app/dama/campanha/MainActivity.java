@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Plugins locais registram antes do super: é nele que a ponte e a WebView nascem.
         registerPlugin(LanNavigationPlugin.class);
+        registerPlugin(LocalRoomPlugin.class);
         super.onCreate(savedInstanceState);
         // Conteúdo por baixo das barras: a interface usa env(safe-area-inset-*) para não colidir.
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);

@@ -1,14 +1,17 @@
 import type { VariantId } from '@dama/engine';
-import type { CreateGameInput } from '@dama/protocol';
+import { type CreateGameInput, profileNameError } from '@dama/protocol';
 import {
   ArrowRight,
   BookOpenText,
   Brain,
   Copy,
   Cpu,
+  Desktop,
+  DeviceMobile,
   Lightning,
   PlayCircle,
   Users,
+  UsersThree,
   WifiHigh,
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -20,9 +23,10 @@ import { useToast } from '../components/Toasts.tsx';
 import { Badge, Button, Card, Segmented, Switch, ui } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { copyText } from '../lib/clipboard.ts';
-import { greeting, relativeText } from '../lib/format.ts';
+import { greeting, movesText, relativeText } from '../lib/format.ts';
 import { keys, useMe, useMeta } from '../lib/queries.ts';
 import { TARGET } from '../platform/runtime.ts';
+import { ROOMS_AVAILABLE } from '../room/native.ts';
 import s from './Home.module.css';
 import p from './pages.module.css';
 
@@ -41,10 +45,23 @@ function timeControl(value: TimeValue): CreateGameInput['timeControl'] {
 }
 
 /**
- * No app Android o servidor roda no próprio aparelho: ninguém de fora entra numa sala dele. Jogar
- * com outra pessoa é conectar o app a um servidor Dama da rede local (folha de rede local).
+ * No app Android o servidor roda no próprio aparelho. Jogar com outra pessoa é: revezar o mesmo
+ * aparelho, abrir uma sala neste celular para outro celular da Wi-Fi (plugin LocalRoom) ou
+ * conectar o app a um servidor Dama num computador da rede (folha de rede local).
  */
 const ON_DEVICE = TARGET === 'app';
+type Opponent = 'ai' | 'local' | 'lan';
+
+const OPPONENTS: readonly { value: Opponent; label: string; sub?: string }[] = [
+  { value: 'ai', label: 'Contra a IA' },
+  { value: 'local', label: 'Dois jogadores', sub: 'mesmo aparelho' },
+  // No app, a sala é aberta neste celular — só onde o plugin nativo existe.
+  ...(ON_DEVICE
+    ? ROOMS_AVAILABLE
+      ? [{ value: 'lan' as const, label: 'Sala', sub: 'outro celular' }]
+      : []
+    : [{ value: 'lan' as const, label: 'Na rede' }]),
+];
 
 export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
   const me = useMe();
@@ -55,7 +72,8 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
   const qc = useQueryClient();
 
   const [variant, setVariant] = useState<VariantId>('brazilian');
-  const [opponent, setOpponent] = useState<'ai' | 'lan'>('ai');
+  const [opponent, setOpponent] = useState<Opponent>('ai');
+  const [names, setNames] = useState<{ white: string; black: string } | null>(null);
   const [level, setLevel] = useState(4);
   const [color, setColor] = useState<'white' | 'black' | 'random'>('white');
   const [mentor, setMentor] = useState(true);
@@ -67,14 +85,34 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
   const profile = me.data?.profile;
   const levels = meta.data?.aiLevels ?? [];
   const currentLevel = levels.find((l) => l.level === level);
+  // Nomes do modo dois jogadores: começam com o seu e "Convidado", e qualquer um pode trocar.
+  const players = names ?? { white: profile?.name.split(' ')[0] ?? 'Brancas', black: 'Convidado' };
+  const nameErrors = {
+    white: profileNameError(players.white),
+    black: profileNameError(players.black),
+  };
 
   const start = async () => {
+    if (opponent === 'local' && (nameErrors.white || nameErrors.black)) {
+      toast(
+        `Nome das ${nameErrors.white ? 'brancas' : 'pretas'}: ${nameErrors.white ?? nameErrors.black}`,
+        'error',
+      );
+      return;
+    }
     setCreating(true);
     try {
       const input: CreateGameInput =
         opponent === 'ai'
           ? { mode: 'ai', variant, level, color, mentor, timeControl: timeControl(time) }
-          : { mode: 'lan', variant, color, timeControl: timeControl(time) };
+          : opponent === 'local'
+            ? {
+                mode: 'local',
+                variant,
+                timeControl: timeControl(time),
+                names: { white: players.white.trim(), black: players.black.trim() },
+              }
+            : { mode: 'lan', variant, color, timeControl: timeControl(time) };
       const { id } = await api.createGame(input);
       void qc.invalidateQueries({ queryKey: keys.me });
       navigate(`/partida/${id}`);
@@ -125,18 +163,8 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
               <h2 id="nova-partida" className={s.cardTitle}>
                 Nova partida
               </h2>
-              {!ON_DEVICE && (
-                <Segmented
-                  label="Adversário"
-                  value={opponent}
-                  onChange={setOpponent}
-                  options={[
-                    { value: 'ai', label: 'Contra a IA' },
-                    { value: 'lan', label: 'Na rede' },
-                  ]}
-                />
-              )}
             </div>
+            <Segmented label="Adversário" value={opponent} onChange={setOpponent} options={OPPONENTS} />
 
             <div className={ui.field}>
               <span className={ui.label} id="variante">
@@ -183,20 +211,51 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
               </div>
             )}
 
+            {opponent === 'local' && (
+              <fieldset className={s.names}>
+                <legend className={ui.label}>Quem joga</legend>
+                {(['white', 'black'] as const).map((side) => (
+                  <label key={side} className={s.nameField}>
+                    <span
+                      className={`${s.nameChip} ${side === 'white' ? s.chipWhite : s.chipBlack}`}
+                      aria-hidden="true"
+                    />
+                    <span className="visually-hidden">{side === 'white' ? 'Brancas' : 'Pretas'}</span>
+                    <input
+                      className={ui.input}
+                      value={players[side]}
+                      onChange={(e) => setNames({ ...players, [side]: e.target.value.slice(0, 24) })}
+                      aria-invalid={nameErrors[side] ? true : undefined}
+                      aria-describedby={nameErrors[side] ? `erro-${side}` : undefined}
+                      autoComplete="off"
+                      maxLength={24}
+                    />
+                    {nameErrors[side] && (
+                      <span id={`erro-${side}`} className={s.nameError}>
+                        {nameErrors[side]}
+                      </span>
+                    )}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+
             <div className={s.twoCol}>
-              <div className={ui.field}>
-                <span className={ui.label}>Suas peças</span>
-                <Segmented
-                  label="Suas peças"
-                  value={color}
-                  onChange={setColor}
-                  options={[
-                    { value: 'white', label: 'Brancas' },
-                    { value: 'black', label: 'Pretas' },
-                    { value: 'random', label: 'Sorteio' },
-                  ]}
-                />
-              </div>
+              {opponent !== 'local' && (
+                <div className={ui.field}>
+                  <span className={ui.label}>Suas peças</span>
+                  <Segmented
+                    label="Suas peças"
+                    value={color}
+                    onChange={setColor}
+                    options={[
+                      { value: 'white', label: 'Brancas' },
+                      { value: 'black', label: 'Pretas' },
+                      { value: 'random', label: 'Sorteio' },
+                    ]}
+                  />
+                </div>
+              )}
               <div className={ui.field}>
                 <span className={ui.label}>Ritmo</span>
                 <Segmented label="Ritmo" value={time} onChange={setTime} options={TIME_OPTIONS} />
@@ -214,9 +273,16 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                 }
                 description="Dicas, árvore de 3 jogadas, pausa para estudo e avaliação de cada lance. Usar ajuda reduz o XP pela metade e não conta para o rating."
               />
+            ) : opponent === 'local' ? (
+              <p className={ui.help}>
+                Revezem o aparelho a cada lance. Não conta para o rating de ninguém; a partida fica no
+                histórico com a análise completa.
+              </p>
             ) : (
               <p className={ui.help}>
-                O mentor fica desligado nas partidas entre pessoas. A análise completa aparece no fim.
+                {ON_DEVICE
+                  ? 'Este celular abre a sala; o outro, na mesma Wi-Fi, entra pelo código. A análise completa aparece no fim.'
+                  : 'O mentor fica desligado nas partidas entre pessoas. A análise completa aparece no fim.'}
               </p>
             )}
 
@@ -225,9 +291,14 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                 <>
                   <Cpu weight="bold" aria-hidden="true" /> Jogar contra a IA
                 </>
+              ) : opponent === 'local' ? (
+                <>
+                  <UsersThree weight="bold" aria-hidden="true" /> Começar partida
+                </>
               ) : (
                 <>
-                  <WifiHigh weight="bold" aria-hidden="true" /> Criar sala na rede
+                  <WifiHigh weight="bold" aria-hidden="true" />{' '}
+                  {ON_DEVICE ? 'Criar sala neste celular' : 'Criar sala na rede'}
                 </>
               )}
             </Button>
@@ -246,11 +317,15 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                     <Link href={`/partida/${g.id}`} className={p.listItem}>
                       <span className={p.listMain}>
                         <strong>
-                          {g.status === 'waiting' ? 'Sala aguardando adversário' : `Contra ${g.opponent}`}
+                          {g.status === 'waiting'
+                            ? 'Sala aguardando adversário'
+                            : g.mode === 'local'
+                              ? g.opponent
+                              : `Contra ${g.opponent}`}
                         </strong>
                         <span className={p.listMeta}>
-                          {meta.data?.variants.find((v) => v.id === g.variant)?.name} ·{' '}
-                          {Math.ceil(g.plies / 2)} lances · {relativeText(g.createdAt)}
+                          {meta.data?.variants.find((v) => v.id === g.variant)?.name} · {movesText(g.plies)} ·{' '}
+                          {relativeText(g.createdAt)}
                         </span>
                       </span>
                       <ArrowRight aria-hidden="true" />
@@ -293,11 +368,25 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                   <Users weight="fill" aria-hidden="true" /> Jogar com outra pessoa
                 </h2>
                 <p className="muted">
-                  Partidas entre aparelhos usam um computador da mesma Wi-Fi com o servidor Dama aberto.
+                  {ROOMS_AVAILABLE
+                    ? 'Na mesma Wi-Fi, um celular cria a sala e o outro entra com o código. Sem internet, sem computador.'
+                    : 'Partidas entre aparelhos usam um computador da mesma Wi-Fi com o servidor Dama aberto.'}
                 </p>
-                <Button onClick={() => setLanOpen(true)}>
-                  <WifiHigh weight="bold" aria-hidden="true" /> Conectar na rede local
-                </Button>
+                <div className={s.connectActions}>
+                  {ROOMS_AVAILABLE && (
+                    <Link href="/salas" className={`${ui.button} ${ui.primary}`}>
+                      <DeviceMobile weight="bold" aria-hidden="true" /> Entrar numa sala
+                    </Link>
+                  )}
+                  <Button onClick={() => setLanOpen(true)}>
+                    {ROOMS_AVAILABLE ? (
+                      <Desktop weight="bold" aria-hidden="true" />
+                    ) : (
+                      <WifiHigh weight="bold" aria-hidden="true" />
+                    )}{' '}
+                    {ROOMS_AVAILABLE ? 'Servidor no computador' : 'Conectar na rede local'}
+                  </Button>
+                </div>
               </div>
             </Card>
           ) : (

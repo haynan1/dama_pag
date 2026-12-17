@@ -118,8 +118,14 @@ export class GameSession {
     if (this.clients.delete(client)) this.broadcast();
   }
 
+  /** Duas pessoas no mesmo aparelho: o dono ocupa os dois lugares e joga pela vez. */
+  private get local(): boolean {
+    return this.record.mode === 'local';
+  }
+
+  /** Lado fixo de um perfil. No modo `local` não há lado fixo (ver `requirePlayer`). */
   sideOf(profileId: string | null): Side | null {
-    if (!profileId) return null;
+    if (!profileId || this.local) return null;
     if (this.record.whiteId === profileId) return 'white';
     if (this.record.blackId === profileId) return 'black';
     return null;
@@ -186,7 +192,7 @@ export class GameSession {
       paused: this.paused,
       mentor: r.mentor,
       mentorAllowed: r.mode === 'ai',
-      canUndo: this.canUndo(you),
+      canUndo: this.local ? this.canUndoLocal() : this.canUndo(you),
       drawOffer: this.drawOffer,
       aiThinking: this.aiThinking,
       assisted: r.assisted,
@@ -253,7 +259,13 @@ export class GameSession {
   // Ações
   // ---------------------------------------------------------------------------------------------
 
+  /** Lado em nome de quem o perfil age agora. No modo `local`, o dono age por quem tem a vez. */
   private requirePlayer(profileId: string | null): Side {
+    if (this.local) {
+      if (!profileId || profileId !== this.record.whiteId)
+        throw new SessionError('forbidden', 'Você está assistindo esta partida');
+      return sideOfColor(this.game.turn);
+    }
     const side = this.sideOf(profileId);
     if (!side) throw new SessionError('forbidden', 'Você está assistindo esta partida');
     return side;
@@ -447,14 +459,23 @@ export class GameSession {
     return this.game.moves.some((m) => sideOfColor(m.side) === side);
   }
 
-  /** Desfaz até voltar à sua vez (só contra a IA). Marca a partida como assistida. */
+  private canUndoLocal(): boolean {
+    return this.local && this.record.status === 'active' && this.game.moves.length > 0;
+  }
+
+  /**
+   * Contra a IA, desfaz até voltar à sua vez e marca a partida como assistida. No mesmo aparelho,
+   * volta um lance: os dois estão ali para combinar.
+   */
   undo(profileId: string | null): void {
     const side = this.requirePlayer(profileId);
     this.requireActive();
+    if (this.local) {
+      if (!this.canUndoLocal()) throw new SessionError('cannot-undo', 'Não há lance para voltar');
+      this.rewind(1);
+      return;
+    }
     if (!this.canUndo(side)) throw new SessionError('cannot-undo', 'Não há lance seu para desfazer');
-    this.generation++;
-    this.aiThinking = false;
-    this.stopClock();
     // Volta até o seu último lance, inclusive.
     let count = 0;
     const moves = this.game.moves;
@@ -462,20 +483,30 @@ export class GameSession {
       count++;
       if (sideOfColor(moves[i]!.side) === side) break;
     }
+    this.record.assisted = true;
+    this.rewind(count);
+  }
+
+  private rewind(count: number): void {
+    this.generation++;
+    this.aiThinking = false;
+    this.drawOffer = null;
+    this.stopClock();
     this.game.undo(count);
     this.record.moves.splice(this.record.moves.length - count);
     const fromPly = this.game.ply;
     for (const ply of [...this.reviews.keys()]) if (ply >= fromPly) this.reviews.delete(ply);
     this.deps.games.truncateReviews(this.id, fromPly);
     this.record.takebacks++;
-    this.record.assisted = true;
     this.deps.games.save(this.record);
     this.startClock();
     this.broadcast();
   }
 
-  resign(profileId: string | null): void {
-    const side = this.requirePlayer(profileId);
+  /** `side` só vale no modo `local`, em que o aparelho diz quem desiste (padrão: quem tem a vez). */
+  resign(profileId: string | null, side?: Side): void {
+    const actor = this.requirePlayer(profileId);
+    const loser = this.local && side ? side : actor;
     if (this.record.status === 'waiting') {
       // Sala sem adversário: cancelar é só remover o convite.
       this.record.status = 'finished';
@@ -488,7 +519,7 @@ export class GameSession {
     }
     this.requireActive();
     this.stopClock();
-    this.finish({ winner: colorOf(other(side)), reason: 'resign' });
+    this.finish({ winner: colorOf(other(loser)), reason: 'resign' });
   }
 
   draw(profileId: string | null, action: 'offer' | 'accept' | 'decline'): void {
@@ -506,6 +537,13 @@ export class GameSession {
         if (profile)
           this.sendTo(profile, { type: 'error', code: 'draw-declined', message: 'A IA recusou o empate.' });
       }
+      return;
+    }
+    if (this.local) {
+      // Os dois estão diante do mesmo aparelho: propor é combinar.
+      if (action === 'decline') return;
+      this.stopClock();
+      this.finish({ winner: null, reason: 'agreement' });
       return;
     }
     if (action === 'offer') {

@@ -65,3 +65,9 @@ export function greeting(date = new Date()): string {
   if (h < 18) return 'Boa tarde';
   return 'Boa noite';
 }
+
+/** "1 lance", "12 lances": lances completos (um de cada lado) a partir dos meios-lances. */
+export function movesText(plies: number): string {
+  const n = Math.ceil(plies / 2);
+  return `${n} ${n === 1 ? 'lance' : 'lances'}`;
+}

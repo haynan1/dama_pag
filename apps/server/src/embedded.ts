@@ -1,15 +1,18 @@
 import type { ServerMessage } from '@dama/protocol';
+import { deviceIdSchema, profileNameSchema } from '@dama/protocol/schemas';
 import type { FastifyInstance } from 'fastify';
 import type { AiRunner } from './ai/runner.ts';
 import type { Config } from './config.ts';
 import type { AppContext } from './context.ts';
 import { GameRepo } from './db/games.ts';
+import { PeerRepo } from './db/peers.ts';
 import { ProfileRepo } from './db/profiles.ts';
 import type { SqlDatabase } from './db/sql.ts';
 import { StudyRepo } from './db/studies.ts';
 import { GameManager, type ManagerDeps } from './games/manager.ts';
-import type { Client } from './games/session.ts';
+import { type Client, SessionError } from './games/session.ts';
 import { errorResponse, INTERNAL_ERROR } from './http/errors.ts';
+import { deviceRoutes } from './http/routes/device.ts';
 import { gameRoutes } from './http/routes/games.ts';
 import { metaRoutes } from './http/routes/meta.ts';
 import { profileRoutes } from './http/routes/profile.ts';
@@ -50,10 +53,24 @@ export interface EmbeddedConnection {
   close(): void;
 }
 
+/** Quem chega pela Wi-Fi para a sala que este aparelho hospeda (já autenticado pelo código). */
+export interface RemoteGuest {
+  /** Partida hospedada: decidida pelo anfitrião, nunca pelo visitante. */
+  readonly gameId: string;
+  readonly device: string;
+  readonly name: string;
+}
+
 export interface EmbeddedServer {
   handle(request: EmbeddedRequest): Promise<EmbeddedResponse>;
   /** Equivalente a abrir o WebSocket: mensagens da partida chegam por `send`. */
   connect(send: (message: ServerMessage) => void): EmbeddedConnection;
+  /**
+   * Conexão de outro aparelho numa sala hospedada aqui. Senta o visitante (ou reconhece quem
+   * volta) e devolve uma conexão que só alcança a partida hospedada. Lança `SessionError` se a sala
+   * não existe mais (`not-found`) ou já tem dois jogadores (`room-full`).
+   */
+  connectRemote(guest: RemoteGuest, send: (message: ServerMessage) => void): EmbeddedConnection;
   shutdown(): Promise<void>;
 }
 
@@ -212,6 +229,7 @@ export function createEmbeddedServer(deps: { db: SqlDatabase; ai: AiRunner; log:
   const studies = new StudyRepo(db);
   const progress = new ProgressService(db, profiles, studies);
   const manager = new GameManager({ ai, games, progress, log });
+  const peers = new PeerRepo(db, profiles);
   const ctx: AppContext = {
     config: EMBEDDED_CONFIG,
     db,
@@ -233,6 +251,7 @@ export function createEmbeddedServer(deps: { db: SqlDatabase; ai: AiRunner; log:
   gameRoutes(app, ctx);
   studyRoutes(app, ctx);
   metaRoutes(app, ctx);
+  deviceRoutes(app, ctx);
 
   const cookies = (): Record<string, string> => {
     const token = sessions.get();
@@ -283,6 +302,50 @@ export function createEmbeddedServer(deps: { db: SqlDatabase; ai: AiRunner; log:
       return {
         receive(data) {
           if (open) dispatchClientMessage(ctx, client, data, log);
+        },
+        close() {
+          if (!open) return;
+          open = false;
+          manager.disconnect(client);
+        },
+      };
+    },
+
+    connectRemote(guest, send) {
+      const device = deviceIdSchema.safeParse(guest.device);
+      if (!device.success) throw new SessionError('forbidden', 'Aparelho não identificado');
+      const named = profileNameSchema.safeParse(guest.name);
+      const name = named.success ? named.data : 'Convidado';
+
+      const token = sessions.get();
+      const host = token ? profiles.byToken(token) : undefined;
+      const session = manager.get(guest.gameId);
+      const r = session?.record;
+      const hostSeated = host && r && (r.whiteId === host.id || r.blackId === host.id);
+      if (!session || !r || !hostSeated || r.mode !== 'lan' || r.status === 'finished') {
+        throw new SessionError('not-found', 'A sala foi encerrada');
+      }
+      const peer = peers.profileFor(device.data, name);
+      const seated = r.whiteId === peer.id || r.blackId === peer.id;
+      if (!seated) {
+        if (r.status !== 'waiting' || !r.roomCode)
+          throw new SessionError('room-full', 'A sala já está cheia');
+        manager.joinRoom(peer, r.roomCode);
+      }
+
+      const client: Client = { id: newClientId(), profileId: peer.id, send };
+      let open = true;
+      return {
+        receive(data) {
+          if (!open) return;
+          // Defesa em profundidade: o visitante só fala com a partida em que está sentado. Qualquer
+          // outro id (histórico, partidas contra a IA do anfitrião) é recusado antes da validação.
+          const target = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
+          if (!target || (target['type'] !== 'ping' && target['gameId'] !== guest.gameId)) {
+            send({ type: 'error', code: 'forbidden', message: 'Mensagem fora da sala' });
+            return;
+          }
+          dispatchClientMessage(ctx, client, data, log);
         },
         close() {
           if (!open) return;

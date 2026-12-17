@@ -12,6 +12,8 @@ import { TARGET } from './platform/runtime.ts';
 
 const GamePage = lazy(() => import('./pages/GamePage.tsx').then((m) => ({ default: m.GamePage })));
 const JoinRoom = lazy(() => import('./pages/JoinRoom.tsx').then((m) => ({ default: m.JoinRoom })));
+const NearbyRooms = lazy(() => import('./pages/NearbyRooms.tsx').then((m) => ({ default: m.NearbyRooms })));
+const RemoteGame = lazy(() => import('./pages/RemoteGame.tsx').then((m) => ({ default: m.RemoteGame })));
 const History = lazy(() => import('./pages/History.tsx'));
 const Review = lazy(() => import('./pages/Review.tsx'));
 const Studies = lazy(() => import('./pages/Studies.tsx'));
@@ -103,6 +105,8 @@ export function App() {
               <LanRoute />
             </Route>
           )}
+          {TARGET === 'app' && <Route path="/salas" component={NearbyRooms} />}
+          {TARGET === 'app' && <Route path="/sala-remota/:id">{(p) => <RemoteGame id={p.id} />}</Route>}
           <Route path="/campanha" nest>
             <CampaignRoutes />
           </Route>

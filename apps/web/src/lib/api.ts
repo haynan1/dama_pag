@@ -4,9 +4,11 @@ import type {
   AnalysisResponse,
   CreateGameInput,
   GameSummaryView,
+  ImportGameInput,
   MetaView,
   ProfileView,
   ReviewView,
+  RewardSummary,
   StudyAttemptResult,
   StudyView,
 } from '@dama/protocol';
@@ -104,6 +106,15 @@ export const api = {
       `/api/games${before ? `?before=${encodeURIComponent(before)}` : ''}`,
     ),
   game: (id: string) => request<GameDetail>('GET', `/api/games/${encodeURIComponent(id)}`),
+  /** Só no app: o código da sala que este aparelho hospeda, para abrir a porta na Wi-Fi. */
+  hosting: (id: string) =>
+    request<{ gameId: string; code: string; hostName: string }>(
+      'GET',
+      `/api/hosting/${encodeURIComponent(id)}`,
+    ),
+  /** Só no app: guarda a partida jogada no celular de outra pessoa no seu histórico. */
+  importGame: (input: ImportGameInput) =>
+    request<{ id: string; rewards: RewardSummary | null }>('POST', '/api/games/import', input),
   pdn: (id: string) => requestText(`/api/games/${encodeURIComponent(id)}/pdn`),
   studies: () => request<{ studies: StudyView[]; due: number }>('GET', '/api/studies'),
   dueStudies: () => request<{ studies: StudyView[] }>('GET', '/api/studies/due'),

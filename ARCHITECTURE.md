@@ -70,6 +70,9 @@ packages/protocol  contrato cliente/servidor: tipos (entrada principal) + schema
   sem mentor, só no fim (na rede, o adversário nunca vê análise durante a partida).
 - **Modo estudo** (contra a IA): pausa o relógio e a IA; desfazer volta até o seu último lance.
   Qualquer ajuda marca a partida como assistida: metade do XP e sem efeito no rating.
+- Três modos: `ai`, `lan` (cada pessoa no seu aparelho, numa sala) e `local` (duas pessoas no mesmo
+  aparelho: o dono ocupa os dois lugares e a sessão o deixa agir por quem tem a vez; sem rating, XP
+  nem estudos). A sala `lan` também pode ser hospedada num celular — ver ANDROID.md.
 
 ## Campanha e app Android
 
@@ -103,6 +106,8 @@ de uma geometria só (`apps/web/scripts/brand-icons.mjs`). Detalhes em [ANDROID.
 | Entrada maliciosa | zod em toda rota e mensagem; limite de corpo 16 KB, mensagem WS 4 KB, FEN com tamanho e alfabeto restritos. |
 | Abuso / DoS na LAN | Rate limit global e por rota (perfis 10/h, análise 30/min), balde de fichas por conexão WS, heartbeat, tarefas da IA com tempo máximo e threads substituídas se travarem. |
 | Trapaça na rede | Mentor e revisões ao vivo bloqueados em partidas entre pessoas; servidor valida vez, `ply` e legalidade de cada lance. |
+| Sala entre celulares | Só rede local; código provado por HMAC com desafio (nunca trafega); tentativas e ritmo limitados no nativo; visitante restrito à partida hospedada. Detalhes em ANDROID.md. |
+| Partida importada | `POST /api/games/import` só existe no app; lances refeitos pelo motor, resultado conferido, revisões presas aos lances existentes; idempotente. |
 | Container | Multi-stage, usuário `node` (não-root), sistema de arquivos somente leitura, `cap_drop: ALL`, `no-new-privileges`, dados em volume nomeado. |
 
 **Sem HTTPS por padrão**: é um app de rede local. Para expor fora da LAN, coloque um proxy com TLS

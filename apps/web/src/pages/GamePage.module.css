@@ -325,3 +325,25 @@
 .finishedBar a:hover {
   text-decoration: underline;
 }
+
+.waitingHelp {
+  max-width: 34ch;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.waitingHelp strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Confirmação no mesmo aparelho (empate combinado, quem abandona): ocupa a barra inteira. */
+.confirmGroup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  width: 100%;
+  animation: fade var(--t-med) var(--ease-out);
+}

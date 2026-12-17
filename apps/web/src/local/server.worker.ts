@@ -77,6 +77,25 @@ async function handle(msg: ToServer): Promise<void> {
       );
       return;
     }
+    case 'open-remote': {
+      const conn = msg.conn;
+      try {
+        connections.set(
+          conn,
+          s.connectRemote(msg.guest, (message) => post({ kind: 'push', conn, message })),
+        );
+      } catch (err) {
+        const code = (err as { code?: unknown }).code;
+        post({
+          kind: 'refused',
+          conn,
+          code: typeof code === 'string' ? code : 'internal',
+          message: err instanceof Error && typeof code === 'string' ? err.message : 'Erro interno',
+        });
+        if (typeof code !== 'string') log.error(err, 'visitante não entrou');
+      }
+      return;
+    }
     case 'message':
       connections.get(msg.conn)?.receive(msg.data);
       return;

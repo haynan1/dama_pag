@@ -1,5 +1,5 @@
 import type { Classification, VariantId } from '@dama/engine';
-import type { LevelInfo } from '@dama/protocol';
+import type { GameMode, LevelInfo } from '@dama/protocol';
 
 // -------------------------------------------------------------------------------------------------
 // Níveis
@@ -58,7 +58,7 @@ export function eloUpdate(rating: number, opponent: number, score: 0 | 0.5 | 1, 
 // -------------------------------------------------------------------------------------------------
 
 export interface PlayerGameSummary {
-  readonly mode: 'ai' | 'lan';
+  readonly mode: GameMode;
   readonly variant: VariantId;
   readonly outcome: 'win' | 'loss' | 'draw';
   readonly aiLevel: number | null;

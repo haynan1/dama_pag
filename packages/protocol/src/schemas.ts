@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { profileNameError, ROOM_CODE_PATTERN } from './index.ts';
+import { DEVICE_ID_PATTERN, profileNameError, ROOM_CODE_PATTERN } from './index.ts';
 
 /**
  * Schemas de entrada (cliente → servidor). Tudo que chega da rede passa por aqui.
@@ -53,8 +53,16 @@ export const createGameSchema = z.discriminatedUnion('mode', [
     color: colorChoiceSchema,
     timeControl: timeControlSchema,
   }),
+  z.object({
+    mode: z.literal('local'),
+    variant: variantSchema,
+    timeControl: timeControlSchema,
+    names: z.object({ white: profileNameSchema, black: profileNameSchema }),
+  }),
 ]);
 export type CreateGameInput = z.infer<typeof createGameSchema>;
+
+export const deviceIdSchema = z.string().regex(DEVICE_ID_PATTERN);
 
 export const roomCodeSchema = z.string().trim().toUpperCase().regex(ROOM_CODE_PATTERN, 'Código inválido');
 
@@ -84,7 +92,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unsubscribe'), gameId: idSchema }),
   z.object({ type: z.literal('move'), gameId: idSchema, ply: z.number().int().min(0), key: moveKeySchema }),
   z.object({ type: z.literal('undo'), gameId: idSchema }),
-  z.object({ type: z.literal('resign'), gameId: idSchema }),
+  // `side` só vale no modo `local`: o mesmo aparelho joga pelos dois, então diz quem desiste.
+  z.object({ type: z.literal('resign'), gameId: idSchema, side: z.enum(['white', 'black']).optional() }),
   z.object({ type: z.literal('draw'), gameId: idSchema, action: z.enum(['offer', 'accept', 'decline']) }),
   z.object({ type: z.literal('pause'), gameId: idSchema, paused: z.boolean() }),
   z.object({ type: z.literal('mentor'), gameId: idSchema, enabled: z.boolean() }),
@@ -93,3 +102,51 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+const sideSchema = z.enum(['white', 'black']);
+const shortText = z.string().max(400);
+
+const reviewSchema = z.object({
+  ply: z.number().int().min(0).max(4000),
+  side: sideSchema,
+  notation: z.string().min(1).max(200),
+  classification: z
+    .enum(['brilliant', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder', 'forced'])
+    .nullable(),
+  accuracy: z.number().min(0).max(100).nullable(),
+  evalWhite: z.number().int().min(-100_000).max(100_000),
+  bestNotation: z.string().max(200).nullable(),
+  bestPv: z.array(z.string().max(200)).max(40),
+  headline: shortText.nullable(),
+  details: z.array(shortText).max(12),
+});
+
+/**
+ * Partida jogada numa sala hospedada em OUTRO celular, guardada no histórico de quem foi
+ * convidado. Só o servidor embutido do app aceita (rota fora do servidor da rede): o anfitrião é
+ * quem arbitrou a partida, e aqui ela é refeita lance a lance antes de ser gravada.
+ */
+export const importGameSchema = z.object({
+  id: idSchema,
+  variant: variantSchema,
+  startFen: fenSchema,
+  moves: z.array(moveKeySchema).max(2000),
+  you: sideSchema,
+  names: z.object({ white: profileNameSchema, black: profileNameSchema }),
+  result: z.object({
+    winner: sideSchema.nullable(),
+    reason: z.enum([
+      'no-moves',
+      'resign',
+      'timeout',
+      'agreement',
+      'abandon',
+      'repetition',
+      'kings-only',
+      'short-endgame',
+    ]),
+  }),
+  timeControl: timeControlSchema,
+  reviews: z.array(reviewSchema).max(2000),
+});
+export type ImportGameInput = z.infer<typeof importGameSchema>;

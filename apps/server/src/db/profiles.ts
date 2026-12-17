@@ -120,7 +120,9 @@ export class ProfileRepo {
 
   variantsPlayed(id: string): Set<VariantId> {
     const rows = this.db.all<{ variant: VariantId }>(
-      `SELECT DISTINCT variant FROM games WHERE status = 'finished' AND (white_id = :id OR black_id = :id) LIMIT 10`,
+      // Partidas no mesmo aparelho (local = 1) não são do perfil: não contam para conquistas.
+      `SELECT DISTINCT variant FROM games
+       WHERE status = 'finished' AND local = 0 AND (white_id = :id OR black_id = :id) LIMIT 10`,
       { id },
     );
     return new Set(rows.map((r) => r.variant));

@@ -17,6 +17,12 @@ let nextRequest = 1;
 let nextConn = 1;
 const pending = new Map<number, Pending>();
 const sockets = new Map<number, LocalSocket>();
+const remotes = new Map<number, RemoteHandlers>();
+
+interface RemoteHandlers {
+  readonly onMessage: (message: ServerMessage) => void;
+  readonly onRefused: (code: string, message: string) => void;
+}
 let persistentListeners: ((persistent: boolean) => void)[] = [];
 
 function fail(reason: string): void {
@@ -24,6 +30,8 @@ function fail(reason: string): void {
   pending.clear();
   for (const s of sockets.values()) s.drop();
   sockets.clear();
+  for (const r of remotes.values()) r.onRefused('internal', reason);
+  remotes.clear();
 }
 
 function server(): Worker {
@@ -61,7 +69,14 @@ function server(): Worker {
       }
       case 'push':
         sockets.get(msg.conn)?.deliver(msg.message);
+        remotes.get(msg.conn)?.onMessage(msg.message);
         return;
+      case 'refused': {
+        const r = remotes.get(msg.conn);
+        remotes.delete(msg.conn);
+        r?.onRefused(msg.code, msg.message);
+        return;
+      }
     }
   };
   w.onerror = (event) => {
@@ -95,6 +110,30 @@ export async function localFetch(input: string, init: RequestInit = {}): Promise
     pending.set(id, { resolve, reject });
     send({ kind: 'request', id, method, url: input, body });
   });
+}
+
+/** Conexão de um visitante da sala hospedada aqui (ver room/host.ts). */
+export interface RemoteConnection {
+  send(data: unknown): void;
+  close(): void;
+}
+
+export function openRemote(
+  guest: { gameId: string; device: string; name: string },
+  handlers: RemoteHandlers,
+): RemoteConnection {
+  const conn = nextConn++;
+  remotes.set(conn, handlers);
+  send({ kind: 'open-remote', conn, guest });
+  return {
+    send(data) {
+      if (remotes.has(conn)) send({ kind: 'message', conn, data });
+    },
+    close() {
+      if (!remotes.delete(conn)) return;
+      worker?.postMessage({ kind: 'close', conn } satisfies ToServer);
+    },
+  };
 }
 
 /**

@@ -1,10 +1,16 @@
 import { type Lookahead, moveKey, Position } from '@dama/engine';
 import type { ClientMessage, GameView, HintView, ReviewView, RewardSummary } from '@dama/protocol';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useToast } from '../components/Toasts.tsx';
 import { keys } from './queries.ts';
-import { type ConnectionState, socket } from './socket.ts';
+import { type ConnectionState, type Socket, socket as serverSocket } from './socket.ts';
+
+/**
+ * Por onde a partida chega. Padrão: o servidor (da rede ou embutido no app). A sala hospedada no
+ * celular de outra pessoa troca isto pela conexão com aquele aparelho (room/guest.ts).
+ */
+export const GameSocketContext = createContext<Socket>(serverSocket);
 
 export interface LiveGame {
   readonly game: GameView | null;
@@ -33,6 +39,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 const SILENT_ERRORS = new Set(['stale']);
 
 export function useGame(id: string): LiveGame {
+  const socket = useContext(GameSocketContext);
   const toast = useToast();
   const qc = useQueryClient();
   const [game, setGame] = useState<GameView | null>(null);
@@ -106,13 +113,13 @@ export function useGame(id: string): LiveGame {
       offState();
       unsubscribe();
     };
-  }, [id, qc, toast]);
+  }, [id, qc, toast, socket]);
 
   const send = useCallback(
     (message: DistributiveOmit<ClientMessage, 'gameId'>) => {
       socket.send({ ...message, gameId: id } as ClientMessage);
     },
-    [id],
+    [id, socket],
   );
 
   const move = useCallback(

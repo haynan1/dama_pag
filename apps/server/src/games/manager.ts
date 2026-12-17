@@ -35,6 +35,7 @@ export class GameManager {
   }
 
   create(profile: ProfileRow, input: CreateGameInput): GameRecord {
+    if (input.mode === 'local') return this.createLocal(profile, input);
     const side: Side = input.color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : input.color;
     const variant = VARIANTS[input.variant];
     let startFen = Position.initial(input.variant).fen();
@@ -81,10 +82,50 @@ export class GameManager {
     return record;
   }
 
+  /**
+   * Duas pessoas no mesmo aparelho: os dois lugares pertencem ao dono do aparelho, e a sessão deixa
+   * quem tem a vez mover. Começa ativa, sem mentor (seria ajuda para um dos lados).
+   */
+  private createLocal(profile: ProfileRow, input: Extract<CreateGameInput, { mode: 'local' }>): GameRecord {
+    const now = nowIso();
+    const clockMs = input.timeControl ? input.timeControl.initialSec * 1000 : null;
+    const record: GameRecord = {
+      id: newId(),
+      variant: VARIANTS[input.variant].id,
+      mode: 'local',
+      status: 'active',
+      roomCode: null,
+      whiteId: profile.id,
+      blackId: profile.id,
+      whiteName: input.names.white,
+      blackName: input.names.black,
+      aiLevel: null,
+      aiSide: null,
+      startFen: Position.initial(input.variant).fen(),
+      moves: [],
+      timeControl: input.timeControl,
+      clock: clockMs === null ? null : { whiteMs: clockMs, blackMs: clockMs },
+      mentor: false,
+      assisted: false,
+      hints: 0,
+      takebacks: 0,
+      winner: null,
+      endReason: null,
+      whiteAccuracy: null,
+      blackAccuracy: null,
+      createdAt: now,
+      updatedAt: now,
+      finishedAt: null,
+    };
+    this.deps.games.insert(record);
+    this.sessions.set(record.id, this.newSession(record));
+    return record;
+  }
+
   private uniqueRoomCode(): string {
     for (let i = 0; i < 20; i++) {
       const code = newRoomCode();
-      if (!this.deps.games.byRoomCode(code)) return code;
+      if (!this.deps.games.roomCodeTaken(code)) return code;
     }
     throw new SessionError('room-code', 'Não foi possível gerar um código de sala');
   }
@@ -104,7 +145,8 @@ export class GameManager {
       r.blackName = profile.name;
     }
     r.status = 'active';
-    r.roomCode = null;
+    // O código continua com a partida até o fim (some da visão e da busca por código ao começar):
+    // é ele que autentica a volta de quem caiu numa sala hospedada num celular.
     this.deps.games.save(r);
     session.start();
     return r;
@@ -180,7 +222,7 @@ export class GameManager {
       case 'undo':
         return session.undo(client.profileId);
       case 'resign':
-        return session.resign(client.profileId);
+        return session.resign(client.profileId, msg.side);
       case 'draw':
         return session.draw(client.profileId, msg.action);
       case 'pause':

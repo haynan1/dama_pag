@@ -1,11 +1,11 @@
 import { VARIANTS } from '@dama/engine';
 import type { GameSummaryView } from '@dama/protocol';
-import { CaretRight, ClockCounterClockwise, Cpu, WifiHigh } from '@phosphor-icons/react';
+import { CaretRight, ClockCounterClockwise, Cpu, UsersThree, WifiHigh } from '@phosphor-icons/react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
 import { Badge, Button, Card, Empty, Skeleton } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
-import { dateText, REASON_LABEL } from '../lib/format.ts';
+import { dateText, movesText, REASON_LABEL } from '../lib/format.ts';
 import { keys } from '../lib/queries.ts';
 import p from './pages.module.css';
 
@@ -67,20 +67,29 @@ export default function History() {
 }
 
 function GameRow({ game: g }: { game: GameSummaryView }) {
-  const outcome = g.outcome ? OUTCOME[g.outcome] : null;
+  const local = g.mode === 'local';
+  const outcome = local
+    ? g.status === 'finished'
+      ? { label: g.winner ? `${g.names[g.winner]} venceu` : 'empate', tone: g.winner ? 'brass' : 'neutral' }
+      : null
+    : g.outcome
+      ? OUTCOME[g.outcome]
+      : null;
   return (
     <Link href={g.status === 'finished' ? `/historico/${g.id}` : `/partida/${g.id}`} className={p.listItem}>
       {g.mode === 'ai' ? (
         <Cpu aria-hidden="true" width={20} height={20} />
+      ) : local ? (
+        <UsersThree aria-hidden="true" width={20} height={20} />
       ) : (
         <WifiHigh aria-hidden="true" width={20} height={20} />
       )}
       <span className={p.listMain}>
         <strong>
-          {g.you === 'white' ? 'Brancas' : 'Pretas'} contra {g.opponent}
+          {local ? g.opponent : `${g.you === 'white' ? 'Brancas' : 'Pretas'} contra ${g.opponent}`}
         </strong>
         <span className={p.listMeta}>
-          {VARIANTS[g.variant].name} · {Math.ceil(g.plies / 2)} lances · {dateText(g.createdAt)}
+          {VARIANTS[g.variant].name} · {movesText(g.plies)} · {dateText(g.createdAt)}
           {g.reason && ` · ${REASON_LABEL[g.reason]}`}
         </span>
       </span>

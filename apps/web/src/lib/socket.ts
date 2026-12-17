@@ -7,10 +7,18 @@ export type ConnectionState = 'connecting' | 'open' | 'closed';
 const OPEN = 1;
 
 /**
- * Conexão WebSocket única por aba, com reconexão exponencial e reassinatura automática
- * das partidas abertas. O cookie de sessão autentica o handshake.
+ * Códigos de fechamento 4000–4999: o outro lado encerrou de vez (sala cheia, código errado, sala
+ * encerrada). Reconectar não adiantaria, então a conexão para e avisa quem estiver ouvindo.
  */
-class Socket {
+export const FINAL_CLOSE = 4000;
+
+/**
+ * Conexão de partidas com reconexão exponencial e reassinatura automática das partidas abertas.
+ * Uma por aba para o servidor (o cookie de sessão autentica o handshake); outra, com transporte
+ * próprio, para a sala hospedada no celular de outra pessoa (ver room/guest.ts).
+ */
+export class Socket {
+  private readonly open: () => SocketLike;
   private ws: SocketLike | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly stateListeners = new Set<(s: ConnectionState) => void>();
@@ -19,7 +27,12 @@ class Socket {
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private ended = false;
   state: ConnectionState = 'closed';
+
+  constructor(open: () => SocketLike) {
+    this.open = open;
+  }
 
   private setState(s: ConnectionState): void {
     this.state = s;
@@ -27,9 +40,9 @@ class Socket {
   }
 
   connect(): void {
-    if (this.ws && this.ws.readyState <= OPEN) return;
+    if (this.ended || (this.ws && this.ws.readyState <= OPEN)) return;
     this.setState('connecting');
-    const ws = openSocket();
+    const ws = this.open();
     this.ws = ws;
     ws.onopen = () => {
       this.attempt = 0;
@@ -48,12 +61,14 @@ class Socket {
       }
       for (const l of this.listeners) l(msg);
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (this.heartbeat) clearInterval(this.heartbeat);
       this.heartbeat = null;
+      if (this.ws !== ws) return;
       this.ws = null;
+      if (event?.code >= FINAL_CLOSE && event.code < 5000) this.ended = true;
       this.setState('closed');
-      this.scheduleReconnect();
+      if (!this.ended) this.scheduleReconnect();
     };
   }
 
@@ -103,6 +118,26 @@ class Socket {
     this.stateListeners.add(listener);
     return () => this.stateListeners.delete(listener);
   }
+
+  /** Entrega uma mensagem produzida aqui mesmo (ex.: prêmios calculados no aparelho). */
+  inject(message: ServerMessage): void {
+    for (const l of this.listeners) l(message);
+  }
+
+  /** Encerra de vez: sem reconexão, assinaturas e fila descartadas. */
+  dispose(): void {
+    this.ended = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.subscriptions.clear();
+    this.outbox.length = 0;
+    const ws = this.ws;
+    this.ws = null;
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+    ws?.close();
+    this.setState('closed');
+  }
 }
 
-export const socket = new Socket();
+export const socket = new Socket(openSocket);

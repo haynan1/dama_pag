@@ -162,3 +162,60 @@
   flex-wrap: wrap;
   gap: var(--s-2);
 }
+
+/* Dois jogadores no mesmo aparelho: um nome por lado, com a peça daquele lado ao lado do campo. */
+.names {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.names legend {
+  padding: 0;
+  margin-bottom: var(--s-2);
+}
+
+.nameField {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.nameChip {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 -3px 0 var(--chip-inset),
+    0 0 0 1px var(--chip-ring),
+    0 2px 6px rgb(0 0 0 / 0.45);
+}
+
+.chipWhite {
+  background: radial-gradient(circle at 35% 30%, var(--piece-white-1), var(--piece-white-2));
+  --chip-ring: var(--piece-white-ring);
+  --chip-inset: var(--piece-white-inset);
+}
+
+.chipBlack {
+  background: radial-gradient(circle at 35% 30%, var(--piece-black-1), var(--piece-black-2));
+  --chip-ring: var(--piece-black-ring);
+  --chip-inset: var(--piece-black-inset);
+}
+
+.nameError {
+  grid-column: 2;
+  font-size: var(--fs-xs);
+  color: var(--bad);
+}
+
+.connectActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}

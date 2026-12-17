@@ -37,21 +37,29 @@ export function ResultDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const result = game.result!;
-  const outcome = !game.you
-    ? 'watch'
-    : result.winner === null
+  // Mesmo aparelho: a vitória é de alguém pelo nome, nunca "sua" ou "derrota".
+  const local = game.mode === 'local';
+  const outcome = local
+    ? result.winner === null
       ? 'draw'
-      : result.winner === game.you
-        ? 'win'
-        : 'loss';
+      : 'win'
+    : !game.you
+      ? 'watch'
+      : result.winner === null
+        ? 'draw'
+        : result.winner === game.you
+          ? 'win'
+          : 'loss';
   const title =
-    outcome === 'win'
-      ? 'Vitória'
-      : outcome === 'loss'
-        ? 'Derrota'
-        : outcome === 'draw'
-          ? 'Empate'
-          : 'Fim de partida';
+    local && result.winner
+      ? `Vitória de ${game.players[result.winner].name}`
+      : outcome === 'win'
+        ? 'Vitória'
+        : outcome === 'loss'
+          ? 'Derrota'
+          : outcome === 'draw'
+            ? 'Empate'
+            : 'Fim de partida';
   const xp = useCountUp(rewards?.xpGained ?? 0);
 
   useEffect(() => {

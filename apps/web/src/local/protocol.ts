@@ -14,6 +14,12 @@ export type ToServer =
       readonly body?: unknown;
     }
   | { readonly kind: 'open'; readonly conn: number }
+  /** Visitante de uma sala hospedada aqui, já autenticado pelo nativo (ver room/host.ts). */
+  | {
+      readonly kind: 'open-remote';
+      readonly conn: number;
+      readonly guest: { readonly gameId: string; readonly device: string; readonly name: string };
+    }
   | { readonly kind: 'message'; readonly conn: number; readonly data: unknown }
   | { readonly kind: 'close'; readonly conn: number };
 
@@ -27,4 +33,6 @@ export type FromServer =
       readonly headers: Readonly<Record<string, string>>;
       readonly body: unknown;
     }
-  | { readonly kind: 'push'; readonly conn: number; readonly message: ServerMessage };
+  | { readonly kind: 'push'; readonly conn: number; readonly message: ServerMessage }
+  /** A conexão remota não pôde abrir (sala cheia, encerrada…). */
+  | { readonly kind: 'refused'; readonly conn: number; readonly code: string; readonly message: string };

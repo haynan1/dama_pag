@@ -9,6 +9,8 @@ interface Props {
   readonly side: Side;
   readonly player: PlayerView;
   readonly isYou: boolean;
+  /** Os dois jogam no mesmo aparelho: "conectado" não faz sentido. */
+  readonly local?: boolean;
   readonly toMove: boolean;
   readonly thinking: boolean;
   readonly pieces: { men: number; kings: number };
@@ -21,6 +23,7 @@ export function PlayerCard({
   side,
   player,
   isYou,
+  local = false,
   toMove,
   thinking,
   pieces,
@@ -42,9 +45,11 @@ export function PlayerCard({
           {player.kind === 'ai' ? <Cpu aria-hidden="true" /> : <User aria-hidden="true" />}
           {player.kind === 'ai'
             ? `IA · nível ${player.level}`
-            : player.connected
-              ? 'conectado'
-              : 'desconectado'}
+            : local
+              ? 'neste aparelho'
+              : player.connected
+                ? 'conectado'
+                : 'desconectado'}
           {player.kind === 'human' && (
             <span className={`${s.presence} ${player.connected ? s.online : ''}`} aria-hidden="true" />
           )}
