@@ -15,13 +15,24 @@ interface Props {
 
 export function MoveList({ moves, reviews, current = null, onSelect, blackStarts = false }: Props) {
   const byPly = new Map(reviews.map((r) => [r.ply, r]));
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
 
+  // Mantém o lance atual à vista rolando SÓ a lista. `scrollIntoView` rolaria também a página — no
+  // celular, a lista fica abaixo do tabuleiro e cada lance puxava a tela para baixo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: rola quando chega lance novo ou muda a seleção.
   useEffect(() => {
-    if (current === null) endRef.current?.scrollIntoView({ block: 'nearest' });
-    else activeRef.current?.scrollIntoView({ block: 'nearest' });
+    const list = listRef.current;
+    if (!list) return;
+    const target = current === null ? null : activeRef.current;
+    if (!target) {
+      list.scrollTop = list.scrollHeight;
+      return;
+    }
+    const box = list.getBoundingClientRect();
+    const item = target.getBoundingClientRect();
+    if (item.top < box.top) list.scrollTop += item.top - box.top;
+    else if (item.bottom > box.bottom) list.scrollTop += item.bottom - box.bottom;
   }, [moves.length, current]);
 
   if (moves.length === 0) return <p className={s.emptyMoves}>Nenhum lance ainda.</p>;
@@ -72,7 +83,7 @@ export function MoveList({ moves, reviews, current = null, onSelect, blackStarts
   };
 
   return (
-    <div className={s.moves}>
+    <div ref={listRef} className={s.moves}>
       <ol className={s.moveRows}>
         {rows.map((r) => (
           <li key={r.n} className={s.moveRow}>
@@ -82,7 +93,6 @@ export function MoveList({ moves, reviews, current = null, onSelect, blackStarts
           </li>
         ))}
       </ol>
-      <div ref={endRef} />
     </div>
   );
 }
