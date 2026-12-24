@@ -1,0 +1,200 @@
+/* Comentário e transporte do duelo. O filete acompanha a cor de quem jogou. */
+.bar {
+  --accent: var(--line-strong);
+  position: relative;
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.bar::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+  transition: background var(--t-med) var(--ease-out);
+}
+
+.bar[data-side="white"] {
+  --accent: var(--piece-white-1);
+}
+
+.bar[data-side="black"] {
+  --accent: var(--piece-black-1);
+}
+
+/* Altura fixa: o comentário muda a cada lance e nada abaixo dele pode pular. */
+.comment {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  height: 72px;
+}
+
+.move {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 26px;
+  white-space: nowrap;
+}
+
+.who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+
+.headline {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.45;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.control {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: none;
+  color: var(--text-2);
+}
+
+.control:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.control:disabled {
+  opacity: 0.35;
+}
+
+.control svg {
+  width: 18px;
+  height: 18px;
+}
+
+.primary {
+  background: var(--text);
+  color: var(--text-inverse);
+}
+
+.primary:hover:not(:disabled) {
+  background: #fff;
+  color: var(--text-inverse);
+}
+
+.speed {
+  flex: 1;
+  min-width: 0;
+  max-width: 280px;
+  margin-left: auto;
+}
+
+/* Três palavras curtas ao lado do transporte: sem o respiro lateral, cabem inteiras no celular. */
+.speed label,
+.speed button {
+  padding-inline: var(--s-1);
+  white-space: nowrap;
+}
+
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  height: 72px;
+}
+
+.result > div {
+  min-width: 0;
+}
+
+.resultTitle {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-xl);
+  line-height: 1.1;
+  text-wrap: balance;
+  color: var(--brass-strong);
+}
+
+.side {
+  padding: var(--s-3) var(--s-3) 0;
+}
+
+.links {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-2) var(--s-4) 0;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 44px;
+  font-size: var(--fs-sm);
+  color: var(--brass-strong);
+  text-decoration: none;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+.graph {
+  padding: var(--s-3);
+}
+
+/* Painel ao lado do tabuleiro: só a lista de lances rola; comentário e gráfico ficam à vista. */
+@media (min-width: 1100px) {
+  .panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel > * {
+    flex: none;
+  }
+
+  .panel > :last-child {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
+/* Celular deitado: uma linha de comentário, para o transporte caber na tela. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .comment,
+  .result {
+    height: 52px;
+  }
+
+  .headline {
+    -webkit-line-clamp: 1;
+  }
+}

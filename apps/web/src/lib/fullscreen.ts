@@ -103,6 +103,22 @@ export interface Fullscreen {
   toggle(): void;
 }
 
+/** Atalho "F" alterna a tela cheia (fora de campos de texto). */
+export function useFullscreenShortcut({ supported, toggle }: Fullscreen): void {
+  useEffect(() => {
+    if (!supported) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'f' && e.key !== 'F') return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [supported, toggle]);
+}
+
 /**
  * Controle de tela cheia de uma tela imersiva. Com `restore`, reentra no primeiro toque se a
  * pessoa estava em tela cheia (ou nunca escolheu, num aparelho de toque).

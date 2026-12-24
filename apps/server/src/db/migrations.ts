@@ -152,4 +152,17 @@ export const MIGRATIONS: readonly {
       ) STRICT;
     `,
   },
+  {
+    version: 4,
+    name: 'ai-duels',
+    // IA contra IA. O dono fica numa coluna própria, e não em white_id/black_id: toda consulta das
+    // partidas de uma pessoa (histórico, "continuar", conquistas) parte daquelas duas, então um
+    // duelo fica fora delas por construção. `mode` grava 'ai' por causa do CHECK (ver migração 2).
+    sql: `
+      ALTER TABLE games ADD COLUMN duel_owner_id TEXT REFERENCES profiles (id) ON DELETE CASCADE;
+      ALTER TABLE games ADD COLUMN duel_white_level INTEGER CHECK (duel_white_level BETWEEN 1 AND 10);
+      ALTER TABLE games ADD COLUMN duel_black_level INTEGER CHECK (duel_black_level BETWEEN 1 AND 10);
+      CREATE INDEX games_duel ON games (duel_owner_id, created_at DESC) WHERE duel_owner_id IS NOT NULL;
+    `,
+  },
 ];

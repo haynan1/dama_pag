@@ -106,6 +106,7 @@ function finishedGame(overrides: Partial<GameView> = {}): GameView {
     drawOffer: null,
     aiThinking: false,
     assisted: false,
+    duel: null,
     reviews: [],
     ...overrides,
   };

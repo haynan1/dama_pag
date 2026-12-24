@@ -6,6 +6,7 @@ export const keys = {
   meta: ['meta'] as const,
   progress: ['progress'] as const,
   games: ['games'] as const,
+  duels: ['duels'] as const,
   game: (id: string) => ['game', id] as const,
   studies: ['studies'] as const,
   due: ['studies', 'due'] as const,

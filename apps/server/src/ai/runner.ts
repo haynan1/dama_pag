@@ -7,7 +7,7 @@ export class AiBusyError extends Error {
   }
 }
 
-/** Prioridade: lance da IA > pedidos do mentor > revisões em segundo plano. */
+/** Prioridade: lance da IA contra alguém > pedidos do mentor > revisões e duelos entre IAs. */
 export type Priority = 0 | 1 | 2;
 
 const PRIORITY: Readonly<Record<AiTask['kind'], Priority>> = {
@@ -19,6 +19,10 @@ const PRIORITY: Readonly<Record<AiTask['kind'], Priority>> = {
   'study-check': 1,
   review: 2,
 };
+
+function priorityOf(task: AiTask): Priority {
+  return task.kind === 'ai-move' && task.duel ? 2 : PRIORITY[task.kind];
+}
 
 export interface AiRunner {
   run<T extends AiTask>(task: T): Promise<AiResult<T['kind']>>;
@@ -121,7 +125,7 @@ export class WorkerPool implements AiRunner {
       const job: Job = {
         id: this.nextId++,
         task,
-        priority: PRIORITY[task.kind],
+        priority: priorityOf(task),
         resolve: resolve as (v: unknown) => void,
         reject,
       };

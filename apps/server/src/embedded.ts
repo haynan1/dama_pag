@@ -220,15 +220,20 @@ class Router {
   }
 }
 
-export function createEmbeddedServer(deps: { db: SqlDatabase; ai: AiRunner; log: Log }): EmbeddedServer {
-  const { db, ai, log } = deps;
+export function createEmbeddedServer(deps: {
+  db: SqlDatabase;
+  ai: AiRunner;
+  log: Log;
+  duelPace?: NonNullable<ManagerDeps['duelPace']>;
+}): EmbeddedServer {
+  const { db, ai, log, duelPace } = deps;
   db.migrate();
   const sessions = new SessionStore(db);
   const profiles = new ProfileRepo(db);
   const games = new GameRepo(db);
   const studies = new StudyRepo(db);
   const progress = new ProgressService(db, profiles, studies);
-  const manager = new GameManager({ ai, games, progress, log });
+  const manager = new GameManager({ ai, games, progress, log, ...(duelPace && { duelPace }) });
   const peers = new PeerRepo(db, profiles);
   const ctx: AppContext = {
     config: EMBEDDED_CONFIG,

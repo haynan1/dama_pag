@@ -1,5 +1,5 @@
 import { aiLevel, Game, Position, VARIANTS } from '@dama/engine';
-import type { ClientMessage, CreateGameInput, Side } from '@dama/protocol';
+import type { ClientMessage, CreateGameInput, DuelSpeed, Side } from '@dama/protocol';
 import type { AiRunner } from '../ai/runner.ts';
 import type { GameRecord, GameRepo } from '../db/games.ts';
 import { newId, newRoomCode, nowIso } from '../db/ids.ts';
@@ -11,6 +11,8 @@ export interface ManagerDeps {
   readonly ai: AiRunner;
   readonly games: GameRepo;
   readonly progress: ProgressService;
+  /** Ritmo dos duelos entre IAs (padrão: `DUEL_PACE`). */
+  readonly duelPace?: Readonly<Record<DuelSpeed, number>>;
   readonly log: {
     info(obj: unknown, msg?: string): void;
     warn(obj: unknown, msg?: string): void;
@@ -36,6 +38,7 @@ export class GameManager {
 
   create(profile: ProfileRow, input: CreateGameInput): GameRecord {
     if (input.mode === 'local') return this.createLocal(profile, input);
+    if (input.mode === 'duel') return this.createDuel(profile, input);
     const side: Side = input.color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : input.color;
     const variant = VARIANTS[input.variant];
     let startFen = Position.initial(input.variant).fen();
@@ -61,6 +64,7 @@ export class GameManager {
       blackName: side === 'black' ? profile.name : input.mode === 'ai' ? aiName : 'Aguardando…',
       aiLevel: input.mode === 'ai' ? input.level : null,
       aiSide,
+      duel: null,
       startFen,
       moves: [],
       timeControl: input.timeControl,
@@ -101,6 +105,7 @@ export class GameManager {
       blackName: input.names.black,
       aiLevel: null,
       aiSide: null,
+      duel: null,
       startFen: Position.initial(input.variant).fen(),
       moves: [],
       timeControl: input.timeControl,
@@ -120,6 +125,55 @@ export class GameManager {
     this.deps.games.insert(record);
     this.sessions.set(record.id, this.newSession(record));
     return record;
+  }
+
+  /**
+   * IA contra IA: ninguém ocupa lugar na partida (`whiteId` e `blackId` nulos), só há um dono. É o
+   * que a mantém fora do histórico, das estatísticas e das conquistas dele.
+   */
+  private createDuel(profile: ProfileRow, input: Extract<CreateGameInput, { mode: 'duel' }>): GameRecord {
+    const now = nowIso();
+    const { white, black } = input.levels;
+    const record: GameRecord = {
+      id: newId(),
+      variant: VARIANTS[input.variant].id,
+      mode: 'duel',
+      status: 'active',
+      roomCode: null,
+      whiteId: null,
+      blackId: null,
+      whiteName: aiLevel(white).name,
+      blackName: aiLevel(black).name,
+      aiLevel: null,
+      aiSide: null,
+      duel: { ownerId: profile.id, white, black },
+      startFen: Position.initial(input.variant).fen(),
+      moves: [],
+      timeControl: null,
+      clock: null,
+      mentor: false,
+      assisted: false,
+      hints: 0,
+      takebacks: 0,
+      winner: null,
+      endReason: null,
+      whiteAccuracy: null,
+      blackAccuracy: null,
+      createdAt: now,
+      updatedAt: now,
+      finishedAt: null,
+    };
+    this.deps.games.insert(record);
+    this.sessions.set(record.id, this.newSession(record));
+    return record;
+  }
+
+  /** Tira o duelo do registro. A sessão para antes: nada mais é gravado para uma partida apagada. */
+  deleteDuel(profile: ProfileRow, id: string): boolean {
+    if (!this.deps.games.deleteDuel(id, profile.id)) return false;
+    this.sessions.get(id)?.dispose();
+    this.sessions.delete(id);
+    return true;
   }
 
   private uniqueRoomCode(): string {
@@ -170,6 +224,7 @@ export class GameManager {
         ai: this.deps.ai,
         games: this.deps.games,
         log: this.deps.log,
+        duelPace: this.deps.duelPace,
         onFinished: (s) => this.onFinished(s),
       },
       this.deps.games.reviews(record.id),
@@ -227,6 +282,10 @@ export class GameManager {
         return session.draw(client.profileId, msg.action);
       case 'pause':
         return session.pause(client.profileId, msg.paused);
+      case 'step':
+        return session.step(client.profileId);
+      case 'speed':
+        return session.setSpeed(client.profileId, msg.speed);
       case 'mentor':
         return session.setMentor(client.profileId, msg.enabled);
       case 'hint':

@@ -37,11 +37,13 @@ export const profileNameSchema = z
 export const createProfileSchema = z.object({ name: profileNameSchema });
 export const updateProfileSchema = z.object({ name: profileNameSchema });
 
+const aiLevelSchema = z.number().int().min(1).max(10);
+
 export const createGameSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('ai'),
     variant: variantSchema,
-    level: z.number().int().min(1).max(10),
+    level: aiLevelSchema,
     color: colorChoiceSchema,
     mentor: z.boolean(),
     timeControl: timeControlSchema,
@@ -58,6 +60,12 @@ export const createGameSchema = z.discriminatedUnion('mode', [
     variant: variantSchema,
     timeControl: timeControlSchema,
     names: z.object({ white: profileNameSchema, black: profileNameSchema }),
+  }),
+  // IA contra IA: sem relógio (o ritmo é o de quem assiste) e sem lado para ninguém.
+  z.object({
+    mode: z.literal('duel'),
+    variant: variantSchema,
+    levels: z.object({ white: aiLevelSchema, black: aiLevelSchema }),
   }),
 ]);
 export type CreateGameInput = z.infer<typeof createGameSchema>;
@@ -96,6 +104,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resign'), gameId: idSchema, side: z.enum(['white', 'black']).optional() }),
   z.object({ type: z.literal('draw'), gameId: idSchema, action: z.enum(['offer', 'accept', 'decline']) }),
   z.object({ type: z.literal('pause'), gameId: idSchema, paused: z.boolean() }),
+  // Só no modo `duel`: um lance por vez com o duelo pausado, e o ritmo.
+  z.object({ type: z.literal('step'), gameId: idSchema }),
+  z.object({ type: z.literal('speed'), gameId: idSchema, speed: z.enum(['slow', 'normal', 'fast']) }),
   z.object({ type: z.literal('mentor'), gameId: idSchema, enabled: z.boolean() }),
   z.object({ type: z.literal('hint'), gameId: idSchema }),
   z.object({ type: z.literal('lookahead'), gameId: idSchema }),

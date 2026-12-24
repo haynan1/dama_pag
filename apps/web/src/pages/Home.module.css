@@ -65,24 +65,6 @@
   line-height: 1;
 }
 
-.levelHead {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--s-3);
-  flex-wrap: wrap;
-}
-
-.levelName {
-  font-size: var(--fs-sm);
-  color: var(--text-3);
-}
-
-.levelName strong {
-  color: var(--brass-strong);
-  font-weight: 600;
-}
-
 .twoCol {
   display: grid;
   gap: var(--s-5);

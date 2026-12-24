@@ -1,3 +1,15 @@
+/* O controle segmentado mede o próprio espaço (container query), então não tem largura natural:
+   ao lado do título, quem define é o lugar dele. */
+.variant {
+  flex: 1 1 280px;
+}
+
+@media (min-width: 900px) {
+  .variant {
+    max-width: 320px;
+  }
+}
+
 .layout {
   display: grid;
   gap: var(--s-6);

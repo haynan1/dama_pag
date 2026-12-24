@@ -2,7 +2,8 @@
 
 Damas brasileiras (e internacional 10×10, canadense 12×12) na sua rede local, com um motor de IA
 que roda no seu PC, um **mentor** que mostra dicas e mapeia 3 jogadas à frente, **casos de estudo**
-gerados a partir dos seus erros, histórico com revisão lance a lance, conquistas e rating.
+gerados a partir dos seus erros, **duelos de IA contra IA** comentados para assistir (com registro
+próprio), histórico com revisão lance a lance, conquistas e rating.
 
 ## Rodar
 

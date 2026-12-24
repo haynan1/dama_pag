@@ -3,6 +3,7 @@ import type {
   AchievementView,
   AnalysisResponse,
   CreateGameInput,
+  DuelStanding,
   GameSummaryView,
   ImportGameInput,
   MetaView,
@@ -105,6 +106,13 @@ export const api = {
       'GET',
       `/api/games${before ? `?before=${encodeURIComponent(before)}` : ''}`,
     ),
+  /** IA contra IA: registro à parte das suas partidas. */
+  duels: (before?: string) =>
+    request<{ duels: GameSummaryView[]; standings: DuelStanding[] }>(
+      'GET',
+      `/api/duels${before ? `?before=${encodeURIComponent(before)}` : ''}`,
+    ),
+  deleteDuel: (id: string) => request<void>('DELETE', `/api/duels/${encodeURIComponent(id)}`),
   game: (id: string) => request<GameDetail>('GET', `/api/games/${encodeURIComponent(id)}`),
   /** Só no app: o código da sala que este aparelho hospeda, para abrir a porta na Wi-Fi. */
   hosting: (id: string) =>

@@ -3,6 +3,7 @@ import type { GameSummaryView } from '@dama/protocol';
 import { CaretRight, ClockCounterClockwise, Cpu, UsersThree, WifiHigh } from '@phosphor-icons/react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
+import { RecordTabs } from '../components/RecordTabs.tsx';
 import { Badge, Button, Card, Empty, Skeleton } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { dateText, movesText, REASON_LABEL } from '../lib/format.ts';
@@ -35,6 +36,7 @@ export default function History() {
           </p>
         </div>
       </header>
+      <RecordTabs current="games" />
 
       <Card>
         {query.isPending ? (

@@ -47,6 +47,23 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { games: ctx.games.listForProfile(profile.id, limit, before) };
   });
 
+  // Registro de IA contra IA, à parte do histórico: lista e aproveitamento por nível.
+  app.get('/api/duels', async (req) => {
+    const profile = requireProfile(req, ctx.profiles);
+    const { before, limit } = parse(listQuery, req.query);
+    return {
+      duels: ctx.games.listDuels(profile.id, limit, before),
+      standings: ctx.games.duelStandings(profile.id),
+    };
+  });
+
+  app.delete('/api/duels/:id', async (req, reply) => {
+    const profile = requireProfile(req, ctx.profiles);
+    const { id } = parse(idParam, req.params);
+    if (!ctx.manager.deleteDuel(profile, id)) throw new HttpError(404, 'not-found', 'Duelo não encontrado');
+    return reply.code(204).send();
+  });
+
   app.get('/api/games/:id', async (req) => {
     const profile = requireProfile(req, ctx.profiles);
     const { id } = parse(idParam, req.params);
@@ -91,7 +108,9 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext): void {
           ? `Contra IA nível ${record.aiLevel}`
           : record.mode === 'local'
             ? 'Partida no mesmo aparelho'
-            : 'Partida na rede local',
+            : record.mode === 'duel'
+              ? 'IA contra IA'
+              : 'Partida na rede local',
       Date: record.createdAt.slice(0, 10).replaceAll('-', '.'),
       White: record.whiteName,
       Black: record.blackName,

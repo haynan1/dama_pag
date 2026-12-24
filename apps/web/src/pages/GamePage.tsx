@@ -18,7 +18,7 @@ import {
   WifiSlash,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, Redirect } from 'wouter';
 import { Board, type BoardArrow } from '../components/Board.tsx';
 import { EvalBar } from '../components/game/EvalBar.tsx';
 import { MentorPanel } from '../components/game/MentorPanel.tsx';
@@ -32,7 +32,7 @@ import { useToast } from '../components/Toasts.tsx';
 import { Badge, Button, Card, Segmented, Skeleton } from '../components/ui.tsx';
 import { copyText } from '../lib/clipboard.ts';
 import { REASON_LABEL, SIDE_LABEL } from '../lib/format.ts';
-import { useFullscreen } from '../lib/fullscreen.ts';
+import { useFullscreen, useFullscreenShortcut } from '../lib/fullscreen.ts';
 import { useCoordinates } from '../lib/preferences.ts';
 import { useMeta } from '../lib/queries.ts';
 import { useGame } from '../lib/useGame.ts';
@@ -94,19 +94,7 @@ export function GamePage({ id }: { id: string }) {
     [send],
   );
 
-  // Atalho "F" alterna a tela cheia (fora de campos de texto).
-  useEffect(() => {
-    if (!fullscreen.supported) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'f' && e.key !== 'F') return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      fullscreen.toggle();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [fullscreen.supported, fullscreen.toggle]);
+  useFullscreenShortcut(fullscreen);
 
   // Nova posição: zera dica e prévia.
   const ply = game?.moves.length ?? 0;
@@ -137,6 +125,9 @@ export function GamePage({ id }: { id: string }) {
       </div>
     );
   }
+
+  // Duelo entre IAs tem tela própria (link antigo ou digitado).
+  if (game.mode === 'duel') return <Redirect to={`/duelo/${id}`} replace />;
 
   const you = game.you;
   // Mesmo aparelho: quem tem a vez joga por ali; o tabuleiro fica parado (brancas embaixo).

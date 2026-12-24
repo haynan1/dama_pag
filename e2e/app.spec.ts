@@ -225,10 +225,40 @@ test('estudos, histórico, progresso e 404', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Esta casa está vazia.' })).toBeVisible();
 });
 
+test('duelo entre IAs: joga sozinho, pausa, volta e fica fora do histórico', async ({ page }) => {
+  await page.goto('/?duelo');
+  await expect(page.getByRole('radio', { name: /IA contra IA/ })).toHaveAttribute('aria-checked', 'true');
+  await page.getByLabel('Brancas').fill('3');
+  await page.getByLabel('Pretas').fill('1');
+  await expectAccessible(page);
+  await shot(page, 'duel-setup');
+  await page.getByRole('button', { name: 'Assistir ao duelo' }).click();
+  await page.waitForURL(/\/duelo\//);
+
+  // Anda sem ninguém tocar em nada.
+  await expect(page.getByLabel(/^Tabuleiro 8×8, lance [3-9] de/)).toBeVisible();
+  await page.getByRole('button', { name: 'Pausar' }).click();
+  await expect(page.getByText('Pausado')).toBeVisible();
+  await page.getByRole('button', { name: 'Lance anterior' }).click();
+  await expect(page.getByText(/^Lance \d+ de \d+$/)).toBeVisible();
+  await expectAccessible(page);
+  await shot(page, 'duel');
+
+  // Registro à parte: aparece em Duelos e não nas suas partidas.
+  await page.getByRole('link', { name: 'Voltar aos duelos' }).click();
+  const row = page.getByRole('listitem').filter({ hasText: 'continuar assistindo' }).first();
+  await expect(row).toBeVisible();
+  await expectAccessible(page);
+  await shot(page, 'duels');
+  await page.getByRole('link', { name: 'Suas partidas' }).click();
+  await expect(page.getByRole('heading', { name: 'Suas partidas' })).toBeVisible();
+  await expect(page.getByText('continuar assistindo')).toHaveCount(0);
+});
+
 test('rede local: sala, convite e lance visto pelo adversário', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name === 'mobile', 'Fluxo de duas pessoas coberto no desktop');
   await page.goto('/');
-  await page.getByRole('radio', { name: 'Na rede' }).click();
+  await page.getByRole('radio', { name: /Sala na Wi-Fi/ }).click();
   await page.getByRole('button', { name: /Criar sala na rede/ }).click();
   const codeText = await page.locator('p', { hasText: 'Código da sala' }).innerText();
   const code = codeText.replace('Código da sala:', '').trim();

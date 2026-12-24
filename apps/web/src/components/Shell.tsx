@@ -24,7 +24,8 @@ const NAV = [
     href: '/',
     label: 'Jogar',
     icon: Crown,
-    match: (p: string) => p === '/' || p.startsWith('/partida') || p.startsWith('/sala'),
+    match: (p: string) =>
+      p === '/' || p.startsWith('/partida') || p.startsWith('/duelo/') || p.startsWith('/sala'),
   },
   { href: '/estudos', label: 'Estudos', icon: BookOpenText, match: (p: string) => p.startsWith('/estudos') },
   {
@@ -39,7 +40,7 @@ const NAV = [
     href: '/historico',
     label: 'Histórico',
     icon: ClockCounterClockwise,
-    match: (p: string) => p.startsWith('/historico'),
+    match: (p: string) => p.startsWith('/historico') || p === '/duelos',
   },
   {
     href: '/progresso',
@@ -61,7 +62,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const due = me.data?.studiesDue ?? 0;
   const profile = me.data?.profile;
   const mainRef = useRef<HTMLElement>(null);
-  const immersive = location.startsWith('/partida') || location.startsWith('/campanha/fase');
+  const immersive = ['/partida', '/duelo/', '/campanha/fase'].some((path) => location.startsWith(path));
   const fullscreen = useFullscreenState();
 
   // Foco no conteúdo principal ao trocar de página (leitores de tela).

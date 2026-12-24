@@ -47,18 +47,25 @@ export function chooseMove(
   pos: Position,
   level: number,
   random: () => number = Math.random,
+  /**
+   * Margem mínima (centésimos) para sortear entre lances quase iguais, mesmo nos níveis que sempre
+   * jogam o melhor. Só para a abertura de IA contra IA: sem isso dois níveis altos repetiriam
+   * sempre a mesma partida.
+   */
+  variety = 0,
 ): AiDecision | null {
   const cfg = aiLevel(level);
+  const noise = Math.max(cfg.noise, variety);
   const legal = pos.legalMoves();
   if (legal.length === 0) return null;
-  const multiPv = cfg.noise > 0 ? Math.min(legal.length, 8) : 1;
+  const multiPv = noise > 0 ? Math.min(legal.length, 8) : 1;
   const result = searcher.search(pos, { depth: cfg.depth, timeMs: cfg.timeMs, multiPv });
   const lines = result.lines;
   const best = lines[0]!;
   let chosen = best;
-  if (cfg.noise > 0 && lines.length > 1 && !isMateScore(best.score)) {
-    const candidates = lines.filter((l) => best.score - l.score <= cfg.noise && !isMateScore(l.score));
-    const weights = candidates.map((l) => Math.exp(-(best.score - l.score) / (cfg.noise / 2.5)));
+  if (noise > 0 && lines.length > 1 && !isMateScore(best.score)) {
+    const candidates = lines.filter((l) => best.score - l.score <= noise && !isMateScore(l.score));
+    const weights = candidates.map((l) => Math.exp(-(best.score - l.score) / (noise / 2.5)));
     const total = weights.reduce((a, b) => a + b, 0);
     let pick = random() * total;
     for (let i = 0; i < candidates.length; i++) {

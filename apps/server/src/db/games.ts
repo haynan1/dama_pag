@@ -1,5 +1,5 @@
 import type { EndReason, VariantId } from '@dama/engine';
-import type { GameMode, GameStatus, GameSummaryView, ReviewView, Side } from '@dama/protocol';
+import type { DuelStanding, GameMode, GameStatus, GameSummaryView, ReviewView, Side } from '@dama/protocol';
 import { nowIso } from './ids.ts';
 import type { SqlDatabase } from './sql.ts';
 
@@ -11,6 +11,13 @@ export interface TimeControl {
 export interface ClockState {
   whiteMs: number;
   blackMs: number;
+}
+
+/** IA contra IA: quem criou o duelo e o nível de cada lado. */
+export interface Duel {
+  readonly ownerId: string;
+  readonly white: number;
+  readonly black: number;
 }
 
 export interface GameRecord {
@@ -25,6 +32,8 @@ export interface GameRecord {
   blackName: string;
   aiLevel: number | null;
   aiSide: Side | null;
+  /** Preenchido só no modo `duel`; nele `whiteId` e `blackId` são nulos. */
+  duel: Duel | null;
   startFen: string;
   moves: string[];
   timeControl: TimeControl | null;
@@ -56,6 +65,9 @@ interface GameRow {
   black_name: string;
   ai_level: number | null;
   ai_side: Side | null;
+  duel_owner_id: string | null;
+  duel_white_level: number | null;
+  duel_black_level: number | null;
   start_fen: string;
   moves: string;
   time_control: string | null;
@@ -73,11 +85,17 @@ interface GameRow {
   finished_at: string | null;
 }
 
+function duelOf(r: GameRow): Duel | null {
+  if (r.duel_owner_id === null || r.duel_white_level === null || r.duel_black_level === null) return null;
+  return { ownerId: r.duel_owner_id, white: r.duel_white_level, black: r.duel_black_level };
+}
+
 function fromRow(r: GameRow): GameRecord {
+  const duel = duelOf(r);
   return {
     id: r.id,
     variant: r.variant,
-    mode: r.local === 1 ? 'local' : r.mode,
+    mode: duel ? 'duel' : r.local === 1 ? 'local' : r.mode,
     status: r.status,
     roomCode: r.room_code,
     whiteId: r.white_id,
@@ -86,6 +104,7 @@ function fromRow(r: GameRow): GameRecord {
     blackName: r.black_name,
     aiLevel: r.ai_level,
     aiSide: r.ai_side,
+    duel,
     startFen: r.start_fen,
     moves: JSON.parse(r.moves) as string[],
     timeControl: r.time_control ? (JSON.parse(r.time_control) as TimeControl) : null,
@@ -108,7 +127,7 @@ function toParams(g: GameRecord): Record<string, string | number | null> {
   return {
     id: g.id,
     variant: g.variant,
-    mode: g.mode === 'local' ? 'lan' : g.mode,
+    mode: g.mode === 'local' ? 'lan' : g.mode === 'duel' ? 'ai' : g.mode,
     local: g.mode === 'local' ? 1 : 0,
     status: g.status,
     room_code: g.roomCode,
@@ -118,6 +137,9 @@ function toParams(g: GameRecord): Record<string, string | number | null> {
     black_name: g.blackName,
     ai_level: g.aiLevel,
     ai_side: g.aiSide,
+    duel_owner_id: g.duel?.ownerId ?? null,
+    duel_white_level: g.duel?.white ?? null,
+    duel_black_level: g.duel?.black ?? null,
     start_fen: g.startFen,
     moves: JSON.stringify(g.moves),
     time_control: g.timeControl ? JSON.stringify(g.timeControl) : null,
@@ -149,6 +171,9 @@ const FIELDS = [
   'black_name',
   'ai_level',
   'ai_side',
+  'duel_owner_id',
+  'duel_white_level',
+  'duel_black_level',
   'start_fen',
   'moves',
   'time_control',
@@ -246,6 +271,42 @@ export class GameRepo {
     return rows.map((r) => summarize(fromRow(r), profileId));
   }
 
+  /** Duelos entre IAs criados pelo perfil: o registro separado das partidas dele. */
+  listDuels(ownerId: string, limit: number, before?: string): GameSummaryView[] {
+    const rows = this.db.all<GameRow>(
+      `SELECT * FROM games
+       WHERE duel_owner_id = :ownerId AND (:before IS NULL OR created_at < :before)
+       ORDER BY created_at DESC LIMIT :limit`,
+      { ownerId, limit, before: before ?? null },
+    );
+    return rows.map((r) => summarize(fromRow(r), ownerId));
+  }
+
+  /** Aproveitamento de cada nível nos duelos terminados. Níveis iguais contam pelos dois lados. */
+  duelStandings(ownerId: string): DuelStanding[] {
+    return this.db.all<DuelStanding>(
+      `SELECT level, COUNT(*) AS games, SUM(winner IS side) AS wins,
+              SUM(winner IS NULL) AS draws, SUM(winner IS NOT NULL AND winner IS NOT side) AS losses
+       FROM (
+         SELECT duel_white_level AS level, 'white' AS side, winner FROM games
+         WHERE duel_owner_id = :ownerId AND status = 'finished'
+         UNION ALL
+         SELECT duel_black_level AS level, 'black' AS side, winner FROM games
+         WHERE duel_owner_id = :ownerId AND status = 'finished'
+       )
+       GROUP BY level
+       ORDER BY (2.0 * SUM(winner IS side) + SUM(winner IS NULL)) / COUNT(*) DESC, games DESC, level DESC
+       LIMIT 10`,
+      { ownerId },
+    );
+  }
+
+  /** Apaga um duelo do dono (as revisões vão junto, em cascata). `false` se não existe ou não é dele. */
+  deleteDuel(id: string, ownerId: string): boolean {
+    const res = this.db.run('DELETE FROM games WHERE id = :id AND duel_owner_id = :ownerId', { id, ownerId });
+    return Number(res.changes) > 0;
+  }
+
   upsertReview(gameId: string, r: ReviewView): void {
     this.db.run(
       `INSERT INTO move_reviews (game_id, ply, side, notation, classification, accuracy, eval_white, best_notation, best_pv, headline, details)
@@ -296,9 +357,10 @@ export class GameRepo {
 }
 
 export function summarize(g: GameRecord, profileId: string): GameSummaryView {
-  // No mesmo aparelho os dois lugares são do dono: não há "você" nem resultado pessoal.
-  const local = g.mode === 'local';
-  const you: Side | null = local
+  // No mesmo aparelho os dois lugares são do dono, e num duelo nenhum é: não há "você" nem
+  // resultado pessoal.
+  const shared = g.mode === 'local' || g.mode === 'duel';
+  const you: Side | null = shared
     ? null
     : g.whiteId === profileId
       ? 'white'
@@ -313,11 +375,15 @@ export function summarize(g: GameRecord, profileId: string): GameSummaryView {
     mode: g.mode,
     status: g.status,
     you,
-    opponent: local ? `${g.whiteName} × ${g.blackName}` : you === 'white' ? g.blackName : g.whiteName,
+    opponent: shared ? `${g.whiteName} × ${g.blackName}` : you === 'white' ? g.blackName : g.whiteName,
     aiLevel: g.aiLevel,
     outcome,
     winner: g.status === 'finished' ? g.winner : null,
     names: { white: g.whiteName, black: g.blackName },
+    duel: g.duel && {
+      white: { level: g.duel.white, accuracy: g.whiteAccuracy },
+      black: { level: g.duel.black, accuracy: g.blackAccuracy },
+    },
     reason: g.endReason,
     plies: g.moves.length,
     accuracy: you === 'white' ? g.whiteAccuracy : you === 'black' ? g.blackAccuracy : null,

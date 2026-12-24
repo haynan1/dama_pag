@@ -21,6 +21,7 @@ import { useToast } from '../components/Toasts.tsx';
 import { Badge, Button, Card, ClassificationBadge, Skeleton, ui } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { copyText } from '../lib/clipboard.ts';
+import { duelWinnerText } from '../lib/duel.ts';
 import { formatScore, REASON_LABEL } from '../lib/format.ts';
 import { keys } from '../lib/queries.ts';
 import { TARGET } from '../platform/runtime.ts';
@@ -101,7 +102,7 @@ export default function Review({ id }: { id: string }) {
       await api.createStudy({
         variant: g.variant,
         fen: view.fen,
-        title: `Posição do lance ${Math.floor((current + 1) / 2) + 1} ${g.mode === 'local' ? 'de' : 'contra'} ${g.opponent}`,
+        title: `Posição do lance ${Math.floor((current + 1) / 2) + 1} ${g.mode === 'local' ? 'de' : g.duel ? 'do duelo' : 'contra'} ${g.opponent}`,
         gameId: g.id,
         ply: current + 1,
       });
@@ -115,12 +116,15 @@ export default function Review({ id }: { id: string }) {
     }
   };
 
-  const local = g.mode === 'local';
-  const outcomeLabel = local
+  // Sem "você" na partida: duas pessoas no mesmo aparelho ou duas IAs.
+  const shared = g.mode === 'local' || g.mode === 'duel';
+  const outcomeLabel = shared
     ? g.status !== 'finished'
       ? 'Em andamento'
       : g.winner
-        ? `Vitória de ${g.names[g.winner]}`
+        ? g.duel
+          ? duelWinnerText(g.names, g.winner)
+          : `Vitória de ${g.names[g.winner]}`
         : 'Empate'
     : g.outcome === 'win'
       ? 'Vitória'
@@ -138,11 +142,21 @@ export default function Review({ id }: { id: string }) {
             {variant.name} {variant.short} · {g.reason ? REASON_LABEL[g.reason] : 'em andamento'}
           </p>
           <h1 className={p.title}>
-            {outcomeLabel} <em>{local ? `· ${g.names.white} × ${g.names.black}` : `contra ${g.opponent}`}</em>
+            {outcomeLabel}{' '}
+            <em>{shared ? `· ${g.names.white} × ${g.names.black}` : `contra ${g.opponent}`}</em>
           </h1>
         </div>
         <div className={p.row}>
           {g.accuracy !== null && <Badge tone="brass">Precisão {g.accuracy.toFixed(0)}%</Badge>}
+          {g.duel &&
+            (['white', 'black'] as const).map((side) => {
+              const accuracy = g.duel![side].accuracy;
+              return accuracy === null ? null : (
+                <Badge key={side} tone="brass">
+                  Precisão das {side === 'white' ? 'brancas' : 'pretas'} {accuracy.toFixed(0)}%
+                </Badge>
+              );
+            })}
           <PdnButton id={g.id} />
         </div>
       </header>
@@ -214,7 +228,7 @@ export default function Review({ id }: { id: string }) {
                       )}
                     </p>
                   )}
-                  {!view.review?.classification && view.move.side !== you && (
+                  {!view.review?.classification && !shared && view.move.side !== you && (
                     <p className="muted" style={{ fontSize: 14 }}>
                       Lance do adversário.
                     </p>

@@ -155,15 +155,17 @@ export default function Analysis() {
             Mova os dois lados, teste ideias e pergunte ao motor. Nada aqui conta para rating.
           </p>
         </div>
-        <Segmented
-          label="Variante"
-          value={variant}
-          onChange={(v) => reset(v)}
-          options={(['brazilian', 'international', 'canadian'] as const).map((v) => ({
-            value: v,
-            label: VARIANTS[v].short,
-          }))}
-        />
+        <div className={s.variant}>
+          <Segmented
+            label="Variante"
+            value={variant}
+            onChange={(v) => reset(v)}
+            options={(['brazilian', 'international', 'canadian'] as const).map((v) => ({
+              value: v,
+              label: VARIANTS[v].short,
+            }))}
+          />
+        </div>
       </header>
 
       <div className={s.layout}>

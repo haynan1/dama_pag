@@ -52,6 +52,7 @@ function record(overrides: Partial<GameRecord>): GameRecord {
     blackName: 'Preto',
     aiLevel: null,
     aiSide: null,
+    duel: null,
     startFen: Position.initial('brazilian').fen(),
     moves: [],
     timeControl: { initialSec: 60, incrementSec: 2 },

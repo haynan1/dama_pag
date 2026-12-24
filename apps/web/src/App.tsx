@@ -15,6 +15,8 @@ const JoinRoom = lazy(() => import('./pages/JoinRoom.tsx').then((m) => ({ defaul
 const NearbyRooms = lazy(() => import('./pages/NearbyRooms.tsx').then((m) => ({ default: m.NearbyRooms })));
 const RemoteGame = lazy(() => import('./pages/RemoteGame.tsx').then((m) => ({ default: m.RemoteGame })));
 const History = lazy(() => import('./pages/History.tsx'));
+const Duels = lazy(() => import('./pages/Duels.tsx'));
+const DuelPage = lazy(() => import('./pages/DuelPage.tsx'));
 const Review = lazy(() => import('./pages/Review.tsx'));
 const Studies = lazy(() => import('./pages/Studies.tsx'));
 const StudyTrainer = lazy(() => import('./pages/StudyTrainer.tsx'));
@@ -96,6 +98,9 @@ export function App() {
           <Route path="/sala/:code">{(p) => <JoinRoom code={p.code} />}</Route>
           <Route path="/historico" component={History} />
           <Route path="/historico/:id">{(p) => <Review id={p.id} />}</Route>
+          <Route path="/duelos" component={Duels} />
+          {/* A chave refaz a tela na revanche: outro duelo, outro estado. */}
+          <Route path="/duelo/:id">{(p) => <DuelPage key={p.id} id={p.id} />}</Route>
           <Route path="/estudos" component={Studies} />
           <Route path="/estudos/treino" component={StudyTrainer} />
           <Route path="/analise" component={Analysis} />

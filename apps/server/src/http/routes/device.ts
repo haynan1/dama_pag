@@ -81,6 +81,7 @@ export function deviceRoutes(app: FastifyInstance, ctx: AppContext): void {
       blackName: input.names.black,
       aiLevel: null,
       aiSide: null,
+      duel: null,
       startFen: game.startFen,
       moves: game.moves.map((m) => m.key),
       timeControl: input.timeControl,

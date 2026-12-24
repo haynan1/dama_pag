@@ -36,8 +36,33 @@ export const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
  * - `ai`: contra a IA;
  * - `lan`: duas pessoas, cada uma no seu aparelho, numa sala (servidor do computador ou celular);
  * - `local`: duas pessoas revezando o mesmo aparelho.
+ * - `duel`: dois níveis da IA jogando sozinhos, só para assistir. Não é partida de ninguém.
  */
-export type GameMode = 'ai' | 'lan' | 'local';
+export type GameMode = 'ai' | 'lan' | 'local' | 'duel';
+
+/** Ritmo do duelo: quanto cada posição fica na tela, no mínimo, antes do próximo lance. */
+export type DuelSpeed = 'slow' | 'normal' | 'fast';
+
+export interface DuelView {
+  readonly speed: DuelSpeed;
+  /** Quem criou o duelo controla (pausar, avançar, ritmo); os demais só assistem. */
+  readonly canControl: boolean;
+}
+
+/** Um dos lados de um duelo no registro. */
+export interface DuelSideView {
+  readonly level: number;
+  readonly accuracy: number | null;
+}
+
+/** Campanha de um nível da IA somando todos os duelos terminados de um perfil. */
+export interface DuelStanding {
+  readonly level: number;
+  readonly games: number;
+  readonly wins: number;
+  readonly draws: number;
+  readonly losses: number;
+}
 
 export type { AnalysisRequest, ClientMessage, CreateGameInput, ImportGameInput } from './schemas.ts';
 
@@ -147,7 +172,9 @@ export interface GameView {
   readonly drawOffer: Side | null;
   readonly aiThinking: boolean;
   readonly assisted: boolean;
-  /** Revisões visíveis para você: todas ao fim da partida, as suas em tempo real no modo mentor. */
+  /** Só no modo `duel`. */
+  readonly duel: DuelView | null;
+  /** Revisões visíveis para você: todas ao fim da partida ou num duelo, as suas em tempo real no modo mentor. */
   readonly reviews: readonly ReviewView[];
 }
 
@@ -200,13 +227,15 @@ export interface GameSummaryView {
   readonly mode: GameMode;
   readonly status: GameStatus;
   readonly you: Side | null;
-  /** Nome do adversário; no modo `local`, os dois nomes ("Ana × Bia"). */
+  /** Nome do adversário; nos modos `local` e `duel`, os dois nomes ("Ana × Bia"). */
   readonly opponent: string;
   readonly aiLevel: number | null;
   readonly outcome: 'win' | 'loss' | 'draw' | null;
-  /** Quem venceu (partida terminada; `null` também no empate). Usado no modo `local`. */
+  /** Quem venceu (partida terminada; `null` também no empate). Usado nos modos `local` e `duel`. */
   readonly winner: Side | null;
   readonly names: { readonly white: string; readonly black: string };
+  /** Só no modo `duel`: nível e precisão de cada lado. */
+  readonly duel: { readonly white: DuelSideView; readonly black: DuelSideView } | null;
   readonly reason: EndReason | null;
   readonly plies: number;
   readonly accuracy: number | null;

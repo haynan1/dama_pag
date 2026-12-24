@@ -4,11 +4,14 @@ import {
   ArrowRight,
   BookOpenText,
   Brain,
+  ClockCounterClockwise,
   Copy,
   Cpu,
   Desktop,
+  Eye,
   Lightning,
   PlayCircle,
+  Shuffle,
   SignIn,
   Users,
   UsersThree,
@@ -16,8 +19,9 @@ import {
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { LanSheet } from '../campaign/ui/Lan.tsx';
+import { LevelField } from '../components/LevelField.tsx';
 import { LevelMeter } from '../components/LevelMeter.tsx';
 import { useToast } from '../components/Toasts.tsx';
 import { Badge, Button, Card, Segmented, Switch, ui } from '../components/ui.tsx';
@@ -38,7 +42,7 @@ const TIME_OPTIONS = [
 ] as const;
 type TimeValue = (typeof TIME_OPTIONS)[number]['value'];
 
-function timeControl(value: TimeValue): CreateGameInput['timeControl'] {
+function timeControl(value: TimeValue): { initialSec: number; incrementSec: number } | null {
   if (value === 'none') return null;
   const [min, inc] = value.split('+').map(Number) as [number, number];
   return { initialSec: min * 60, incrementSec: inc };
@@ -50,7 +54,9 @@ function timeControl(value: TimeValue): CreateGameInput['timeControl'] {
  * conectar o app a um servidor Dama num computador da rede (folha de rede local).
  */
 const ON_DEVICE = TARGET === 'app';
-type Opponent = 'ai' | 'local' | 'lan';
+type Opponent = 'ai' | 'local' | 'lan' | 'duel';
+
+const anyLevel = () => 1 + Math.floor(Math.random() * 10);
 
 const OPPONENTS: readonly { value: Opponent; label: string; sub?: string }[] = [
   { value: 'ai', label: 'Contra a IA' },
@@ -61,6 +67,7 @@ const OPPONENTS: readonly { value: Opponent; label: string; sub?: string }[] = [
       ? [{ value: 'lan' as const, label: 'Sala na Wi-Fi', sub: 'outro aparelho' }]
       : []
     : [{ value: 'lan' as const, label: 'Sala na Wi-Fi', sub: 'outro aparelho' }]),
+  { value: 'duel', label: 'IA contra IA', sub: 'só assistir' },
 ];
 
 export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
@@ -70,9 +77,13 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
   const [, navigate] = useLocation();
   const toast = useToast();
   const qc = useQueryClient();
+  const search = useSearch();
 
   const [variant, setVariant] = useState<VariantId>('brazilian');
-  const [opponent, setOpponent] = useState<Opponent>('ai');
+  const [opponent, setOpponent] = useState<Opponent>(() =>
+    new URLSearchParams(search).has('duelo') ? 'duel' : 'ai',
+  );
+  const [duel, setDuel] = useState({ white: 10, black: 9 });
   const [names, setNames] = useState<{ white: string; black: string } | null>(null);
   const [level, setLevel] = useState(4);
   const [color, setColor] = useState<'white' | 'black' | 'random'>('white');
@@ -84,7 +95,6 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
 
   const profile = me.data?.profile;
   const levels = meta.data?.aiLevels ?? [];
-  const currentLevel = levels.find((l) => l.level === level);
   // Nomes do modo dois jogadores: começam com o seu e "Convidado", e qualquer um pode trocar.
   const players = names ?? { white: profile?.name.split(' ')[0] ?? 'Brancas', black: 'Convidado' };
   const nameErrors = {
@@ -112,8 +122,14 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                 timeControl: timeControl(time),
                 names: { white: players.white.trim(), black: players.black.trim() },
               }
-            : { mode: 'lan', variant, color, timeControl: timeControl(time) };
+            : opponent === 'duel'
+              ? { mode: 'duel', variant, levels: duel }
+              : { mode: 'lan', variant, color, timeControl: timeControl(time) };
       const { id } = await api.createGame(input);
+      if (input.mode === 'duel') {
+        navigate(`/duelo/${id}`);
+        return;
+      }
       void qc.invalidateQueries({ queryKey: keys.me });
       navigate(`/partida/${id}`);
     } catch (err) {
@@ -164,7 +180,7 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                 Nova partida
               </h2>
             </div>
-            <Segmented label="Adversário" value={opponent} onChange={setOpponent} options={OPPONENTS} />
+            <Segmented label="Modo de jogo" value={opponent} onChange={setOpponent} options={OPPONENTS} />
 
             <div className={ui.field}>
               <span className={ui.label} id="variante">
@@ -183,32 +199,31 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
             </div>
 
             {opponent === 'ai' && (
-              <div className={ui.field}>
-                <div className={s.levelHead}>
-                  <label htmlFor="nivel" className={ui.label}>
-                    Força da IA
-                  </label>
-                  <span className={s.levelName}>
-                    <strong>{currentLevel?.name ?? '—'}</strong>
-                    <span className="mono">
-                      {' '}
-                      · nível {level} · ≈{currentLevel?.rating}
-                    </span>
-                  </span>
+              <LevelField id="nivel" label="Força da IA" level={level} levels={levels} onChange={setLevel} />
+            )}
+
+            {opponent === 'duel' && (
+              <>
+                {(['white', 'black'] as const).map((side) => (
+                  <LevelField
+                    key={side}
+                    id={`nivel-${side}`}
+                    label={side === 'white' ? 'Brancas' : 'Pretas'}
+                    side={side}
+                    level={duel[side]}
+                    levels={levels}
+                    onChange={(value) => setDuel({ ...duel, [side]: value })}
+                  />
+                ))}
+                <div className={p.row}>
+                  <Button size="small" onClick={() => setDuel({ white: anyLevel(), black: anyLevel() })}>
+                    <Shuffle aria-hidden="true" /> Sortear níveis
+                  </Button>
+                  <Link href="/duelos" className={`${ui.button} ${ui.small} ${ui.ghost}`}>
+                    <ClockCounterClockwise aria-hidden="true" /> Ver duelos anteriores
+                  </Link>
                 </div>
-                <input
-                  id="nivel"
-                  type="range"
-                  min={1}
-                  max={10}
-                  step={1}
-                  value={level}
-                  onChange={(e) => setLevel(Number(e.target.value))}
-                  className={ui.range}
-                  style={{ ['--fill' as string]: `${((level - 1) / 9) * 100}%` }}
-                  aria-valuetext={`Nível ${level}, ${currentLevel?.name ?? ''}`}
-                />
-              </div>
+              </>
             )}
 
             {opponent === 'local' && (
@@ -240,27 +255,29 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
               </fieldset>
             )}
 
-            <div className={s.twoCol}>
-              {opponent !== 'local' && (
+            {opponent !== 'duel' && (
+              <div className={s.twoCol}>
+                {opponent !== 'local' && (
+                  <div className={ui.field}>
+                    <span className={ui.label}>Suas peças</span>
+                    <Segmented
+                      label="Suas peças"
+                      value={color}
+                      onChange={setColor}
+                      options={[
+                        { value: 'white', label: 'Brancas' },
+                        { value: 'black', label: 'Pretas' },
+                        { value: 'random', label: 'Sorteio' },
+                      ]}
+                    />
+                  </div>
+                )}
                 <div className={ui.field}>
-                  <span className={ui.label}>Suas peças</span>
-                  <Segmented
-                    label="Suas peças"
-                    value={color}
-                    onChange={setColor}
-                    options={[
-                      { value: 'white', label: 'Brancas' },
-                      { value: 'black', label: 'Pretas' },
-                      { value: 'random', label: 'Sorteio' },
-                    ]}
-                  />
+                  <span className={ui.label}>Ritmo</span>
+                  <Segmented label="Ritmo" value={time} onChange={setTime} options={TIME_OPTIONS} />
                 </div>
-              )}
-              <div className={ui.field}>
-                <span className={ui.label}>Ritmo</span>
-                <Segmented label="Ritmo" value={time} onChange={setTime} options={TIME_OPTIONS} />
               </div>
-            </div>
+            )}
 
             {opponent === 'ai' ? (
               <Switch
@@ -278,6 +295,11 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
                 Revezem o aparelho a cada lance. Não conta para o rating de ninguém; a partida fica no
                 histórico com a análise completa.
               </p>
+            ) : opponent === 'duel' ? (
+              <p className={ui.help}>
+                As duas jogam sozinhas e cada lance vem comentado. Fica num registro à parte: não entra no seu
+                histórico nem no rating. Nos níveis mais altos, cada lance leva alguns segundos.
+              </p>
             ) : (
               <p className={ui.help}>
                 {ON_DEVICE
@@ -294,6 +316,10 @@ export function Home({ lan = 'closed' }: { lan?: 'closed' | 'open' | 'lost' }) {
               ) : opponent === 'local' ? (
                 <>
                   <UsersThree weight="bold" aria-hidden="true" /> Começar partida
+                </>
+              ) : opponent === 'duel' ? (
+                <>
+                  <Eye weight="bold" aria-hidden="true" /> Assistir ao duelo
                 </>
               ) : (
                 <>

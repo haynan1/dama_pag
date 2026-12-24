@@ -79,6 +79,17 @@ describe('busca', () => {
     expect(game.result?.winner).toBe(WHITE);
   });
 
+  it('nível alto só varia a abertura quando se pede, e sem sair da margem', () => {
+    const pos = Position.initial('brazilian');
+    const pick = (roll: number, variety?: number) => chooseMove(searcher, pos, 7, () => roll, variety)!;
+    // Sem margem, o sorteio não muda nada: é sempre o melhor lance.
+    expect(moveKey(pick(0.999).move)).toBe(moveKey(pick(0).move));
+    const best = pick(0, 30);
+    const other = pick(0.999, 30);
+    expect(moveKey(other.move)).not.toBe(moveKey(best.move));
+    expect(best.score - other.score).toBeLessThanOrEqual(30);
+  });
+
   it('níveis têm rating crescente', () => {
     for (let i = 1; i < AI_LEVELS.length; i++)
       expect(AI_LEVELS[i]!.rating).toBeGreaterThan(AI_LEVELS[i - 1]!.rating);

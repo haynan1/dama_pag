@@ -26,7 +26,15 @@ interface GameRef {
 }
 
 export type AiTask =
-  | ({ readonly kind: 'ai-move'; readonly level: number; readonly seed: number } & GameRef)
+  | ({
+      readonly kind: 'ai-move';
+      readonly level: number;
+      readonly seed: number;
+      /** Lance de um duelo entre IAs: ninguém está jogando, então cede a vez a quem está. */
+      readonly duel?: boolean;
+      /** Margem de sorteio na abertura do duelo (ver `chooseMove`). */
+      readonly variety?: number;
+    } & GameRef)
   | ({
       readonly kind: 'review';
       readonly playedKey: string;
@@ -104,7 +112,7 @@ export function runTask(searcher: Searcher, task: AiTask): AiResults[AiTask['kin
   switch (task.kind) {
     case 'ai-move': {
       const pos = positionOf(task);
-      const decision = chooseMove(searcher, pos, task.level, seeded(task.seed));
+      const decision = chooseMove(searcher, pos, task.level, seeded(task.seed), task.variety);
       if (!decision) return null;
       const { move, ...rest } = decision;
       return {

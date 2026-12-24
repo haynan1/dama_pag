@@ -1,8 +1,18 @@
 import { type Color, Game, GameError, type GameResult, type MoveReview } from '@dama/engine';
-import type { ClockView, GameView, PlayerView, ReviewView, ServerMessage, Side } from '@dama/protocol';
+import type {
+  ClockView,
+  DuelSpeed,
+  GameView,
+  PlayerView,
+  ReviewView,
+  ServerMessage,
+  Side,
+} from '@dama/protocol';
 import type { AiRunner } from '../ai/runner.ts';
+import type { AiMoveResult } from '../ai/tasks.ts';
 import type { GameRecord, GameRepo } from '../db/games.ts';
 import { nowIso } from '../db/ids.ts';
+import { DuelDriver, duelVariety, trustDeeperSearch } from './duel.ts';
 
 export interface Client {
   readonly id: number;
@@ -15,6 +25,8 @@ export interface SessionDeps {
   readonly games: GameRepo;
   /** Chamado uma vez quando a partida termina, depois das revisões pendentes. */
   readonly onFinished: (session: GameSession) => void;
+  /** Ritmo dos duelos (padrão: `DUEL_PACE`). */
+  readonly duelPace?: Readonly<Record<DuelSpeed, number>> | undefined;
   readonly log: { warn(obj: unknown, msg?: string): void; error(obj: unknown, msg?: string): void };
 }
 
@@ -73,6 +85,9 @@ export class GameSession {
   private readonly reviews = new Map<number, ReviewView>();
   private readonly pending = new Set<Promise<unknown>>();
   private generation = 0;
+  /** Muda só quando lances são desfeitos: uma revisão pedida antes disso perdeu o lance dela. */
+  private timeline = 0;
+  private readonly duel: DuelDriver | null;
   private aiThinking = false;
   private aiFailures = 0;
   private lastAiScore: number | null = null;
@@ -91,6 +106,7 @@ export class GameSession {
     if (record.status === 'finished' && !this.game.result && record.endReason) {
       this.game.finish({ winner: record.winner ? colorOf(record.winner) : null, reason: record.endReason });
     }
+    this.duel = record.duel ? this.newDuel() : null;
     if (record.status === 'active') {
       this.startClock();
       this.maybeAiMove();
@@ -111,11 +127,15 @@ export class GameSession {
 
   attach(client: Client): void {
     this.clients.add(client);
+    if (this.clients.size === 1) this.duel?.watch();
     this.broadcast();
   }
 
   detach(client: Client): void {
-    if (this.clients.delete(client)) this.broadcast();
+    if (!this.clients.delete(client)) return;
+    this.broadcast();
+    // Última pessoa saiu: o duelo para onde está.
+    this.duel?.pump();
   }
 
   /** Duas pessoas no mesmo aparelho: o dono ocupa os dois lugares e joga pela vez. */
@@ -132,7 +152,11 @@ export class GameSession {
   }
 
   private isAi(side: Side): boolean {
-    return this.record.mode === 'ai' && this.record.aiSide === side;
+    return this.record.mode === 'duel' || (this.record.mode === 'ai' && this.record.aiSide === side);
+  }
+
+  private levelOf(side: Side): number | null {
+    return this.record.duel ? this.record.duel[side] : this.record.aiLevel;
   }
 
   private broadcast(): void {
@@ -158,16 +182,17 @@ export class GameSession {
         kind: ai ? 'ai' : 'human',
         name: side === 'white' ? r.whiteName : r.blackName,
         profileId: id,
-        level: ai ? r.aiLevel : null,
+        level: ai ? this.levelOf(side) : null,
         connected: ai || connected(id),
       };
     };
     const finished = r.status === 'finished';
-    const reviews = finished
-      ? [...this.reviews.values()]
-      : r.mentor && you
-        ? [...this.reviews.values()].filter((rv) => rv.side === you)
-        : [];
+    const reviews =
+      finished || this.duel
+        ? [...this.reviews.values()]
+        : r.mentor && you
+          ? [...this.reviews.values()].filter((rv) => rv.side === you)
+          : [];
     return {
       id: r.id,
       variant: r.variant,
@@ -189,13 +214,17 @@ export class GameSession {
       you,
       result: finished && r.endReason ? { winner: r.winner, reason: r.endReason } : null,
       clock: this.clockView(),
-      paused: this.paused,
+      paused: this.duel ? this.duel.paused : this.paused,
       mentor: r.mentor,
       mentorAllowed: r.mode === 'ai',
       canUndo: this.local ? this.canUndoLocal() : this.canUndo(you),
       drawOffer: this.drawOffer,
-      aiThinking: this.aiThinking,
+      aiThinking: this.duel ? this.duel.busy : this.aiThinking,
       assisted: r.assisted,
+      duel:
+        this.duel && r.duel
+          ? { speed: this.duel.speed, canControl: profileId !== null && r.duel.ownerId === profileId }
+          : null,
       reviews: reviews.sort((a, b) => a.ply - b.ply),
     };
   }
@@ -293,7 +322,7 @@ export class GameSession {
     this.applyMove(key, null);
   }
 
-  private applyMove(key: string, aiScore: number | null): void {
+  private applyMove(key: string, ai: Pick<AiMoveResult, 'score' | 'depth'> | null): void {
     const before = [...this.record.moves];
     const clock = this.record.clock;
     const mover = sideOfColor(this.game.turn);
@@ -318,23 +347,28 @@ export class GameSession {
     this.drawOffer = null;
     const ply = this.game.ply - 1;
 
-    if (aiScore !== null) {
-      // Lance da IA: guarda só a avaliação para o gráfico da partida.
-      this.lastAiScore = aiScore;
+    if (ai) {
+      // Lance da IA: guarda a avaliação para o gráfico da partida.
+      this.lastAiScore = ai.score;
       this.storeReview({
         ply,
         side: mover,
         notation: played.notation,
         classification: null,
         accuracy: null,
-        evalWhite: mover === 'white' ? aiScore : -aiScore,
+        evalWhite: mover === 'white' ? ai.score : -ai.score,
         bestNotation: null,
         bestPv: [],
         headline: null,
         details: [],
       });
+      // Num duelo o lance da IA também é comentado: é para isso que se assiste.
+      if (this.duel) {
+        const own = { ...ai, level: this.levelOf(mover)!, variety: duelVariety(ply) };
+        this.duel.comment(this.scheduleReview(before, played.key, ply, mover, played.notation, own));
+      }
     } else {
-      this.scheduleReview(before, played.key, ply, mover, played.notation);
+      void this.scheduleReview(before, played.key, ply, mover, played.notation);
     }
 
     if (this.game.result) {
@@ -359,7 +393,39 @@ export class GameSession {
     this.flagTimer = null;
   }
 
+  private newDuel(): DuelDriver {
+    return new DuelDriver(
+      {
+        live: () => this.record.status === 'active' && this.clients.size > 0,
+        think: () => {
+          const ply = this.game.ply;
+          const task = this.deps.ai.run({
+            kind: 'ai-move',
+            variant: this.record.variant,
+            startFen: this.record.startFen,
+            moves: [...this.record.moves],
+            level: this.levelOf(sideOfColor(this.game.turn))!,
+            seed: Math.floor(Math.random() * 2 ** 32),
+            duel: true,
+            variety: duelVariety(ply),
+          });
+          this.track(task.catch(() => null));
+          return task;
+        },
+        play: (decision) => this.applyMove(decision.key, decision),
+        changed: () => this.broadcast(),
+        failed: (err, attempt) =>
+          this.deps.log.error({ err, game: this.id, attempt }, 'falha no lance do duelo'),
+      },
+      this.deps.duelPace,
+    );
+  }
+
   private maybeAiMove(): void {
+    if (this.duel) {
+      this.duel.pump();
+      return;
+    }
     if (this.record.status !== 'active' || this.paused || this.aiThinking || this.game.result) return;
     const side = sideOfColor(this.game.turn);
     if (!this.isAi(side)) return;
@@ -389,7 +455,7 @@ export class GameSession {
         }
         this.aiFailures = 0;
         if (!decision) return;
-        this.applyMove(decision.key, decision.score);
+        this.applyMove(decision.key, decision);
       })
       .catch((err: unknown) => {
         this.aiThinking = false;
@@ -408,8 +474,10 @@ export class GameSession {
     ply: number,
     side: Side,
     notation: string,
-  ): void {
-    const generation = this.generation;
+    /** Num duelo: o que a própria IA viu ao escolher o lance. */
+    own?: { level: number; variety: number; score: number; depth: number },
+  ): Promise<void> {
+    const timeline = this.timeline;
     const size = this.game.position.geo.size;
     const task = this.deps.ai
       .run({
@@ -421,8 +489,8 @@ export class GameSession {
         ...budget(size, 'review'),
       })
       .then((review: MoveReview) => {
-        if (generation !== this.generation) return;
-        const view: ReviewView = {
+        if (timeline !== this.timeline) return;
+        const judged: ReviewView = {
           ply,
           side,
           notation,
@@ -434,14 +502,17 @@ export class GameSession {
           headline: review.played.insight.headline,
           details: [...review.played.insight.details, ...compareWithBest(review)],
         };
+        const view = own ? trustDeeperSearch(judged, own, review.depth, review.played.pv) : judged;
         this.storeReview(view);
         const profileId = side === 'white' ? this.record.whiteId : this.record.blackId;
         if (profileId && this.record.mentor && this.record.status === 'active') {
           this.sendTo(profileId, { type: 'review', gameId: this.id, review: view });
         }
+        if (this.duel) this.broadcast();
       })
       .catch((err: unknown) => this.deps.log.warn({ err, game: this.id }, 'falha na revisão'));
     this.track(task);
+    return task;
   }
 
   private storeReview(view: ReviewView): void {
@@ -489,6 +560,7 @@ export class GameSession {
 
   private rewind(count: number): void {
     this.generation++;
+    this.timeline++;
     this.aiThinking = false;
     this.drawOffer = null;
     this.stopClock();
@@ -559,7 +631,28 @@ export class GameSession {
     this.broadcast();
   }
 
+  /** Controles do duelo são de quem o criou; os outros só assistem. */
+  private requireDuel(profileId: string | null): DuelDriver {
+    if (!this.duel) throw new SessionError('forbidden', 'Só vale num duelo entre IAs');
+    if (!profileId || this.record.duel?.ownerId !== profileId)
+      throw new SessionError('forbidden', 'Você está assistindo este duelo');
+    this.requireActive();
+    return this.duel;
+  }
+
+  step(profileId: string | null): void {
+    this.requireDuel(profileId).step();
+  }
+
+  setSpeed(profileId: string | null, speed: DuelSpeed): void {
+    this.requireDuel(profileId).setSpeed(speed);
+  }
+
   pause(profileId: string | null, paused: boolean): void {
+    if (this.duel) {
+      this.requireDuel(profileId).setPaused(paused);
+      return;
+    }
     this.requirePlayer(profileId);
     this.requireActive();
     if (this.record.mode !== 'ai') throw new SessionError('forbidden', 'Pausa para estudo só contra a IA');
@@ -650,6 +743,7 @@ export class GameSession {
     this.generation++;
     this.aiThinking = false;
     this.paused = false;
+    this.duel?.stop();
     if (this.flagTimer) clearTimeout(this.flagTimer);
     this.flagTimer = null;
     this.runningSince = null;
@@ -682,6 +776,8 @@ export class GameSession {
   }
 
   dispose(): void {
+    this.duel?.stop();
+    this.timeline++;
     if (this.flagTimer) clearTimeout(this.flagTimer);
     this.flagTimer = null;
     this.generation++;
